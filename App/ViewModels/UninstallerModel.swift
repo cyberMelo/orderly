@@ -1,0 +1,126 @@
+import CoreEngine
+import Foundation
+import Observation
+
+@MainActor
+@Observable
+final class UninstallerModel {
+    enum Tab: String, CaseIterable, Identifiable {
+        case apps = "App installate"
+        case orphans = "Residui orfani"
+        var id: String { rawValue }
+    }
+
+    var tab: Tab = .apps
+    var apps: [InstalledApp] = []
+    var isScanningApps = false
+    var searchText = ""
+    var selectedAppID: URL?
+
+    var leftovers: [Leftover] = []
+    var isScanningLeftovers = false
+    var selectedLeftovers: Set<URL> = []
+    var isRunning = false
+
+    var orphans: [OrphanGroup] = []
+    var isScanningOrphans = false
+    var selectedOrphans: Set<String> = []
+
+    var pendingPlan: ExecutionPlan?
+    var planError: String?
+
+    private var leftoversTask: Task<Void, Never>?
+    private let planner = UninstallPlanner()
+
+    var filteredApps: [InstalledApp] {
+        let query = searchText.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return apps }
+        return apps.filter { $0.title.localizedCaseInsensitiveContains(query) || $0.bundleIdentifier.localizedCaseInsensitiveContains(query) }
+    }
+
+    var selectedApp: InstalledApp? { apps.first { $0.id == selectedAppID } }
+
+    var selectedBytes: Int64 {
+        (selectedApp?.sizeInBytes ?? 0) + leftovers.filter { selectedLeftovers.contains($0.id) }.reduce(0) { $0 + $1.sizeInBytes }
+    }
+
+    var selectionNeedsPassword: Bool {
+        leftovers.contains { selectedLeftovers.contains($0.id) && $0.requiresAdmin }
+    }
+
+    var selectedOrphanBytes: Int64 {
+        orphans.filter { selectedOrphans.contains($0.id) }.reduce(0) { $0 + $1.sizeInBytes }
+    }
+
+    // MARK: - Scansioni
+
+    func scanApps() async {
+        guard !isScanningApps else { return }
+        isScanningApps = true
+        apps = await AppScanner().scan()
+        isScanningApps = false
+        if selectedAppID == nil || selectedApp == nil { select(apps.first) }
+    }
+
+    func select(_ app: InstalledApp?) {
+        selectedAppID = app?.id
+        leftovers = []
+        selectedLeftovers = []
+        leftoversTask?.cancel()
+        guard let app else { return }
+        isRunning = RunningApps.isRunning(bundleIdentifier: app.bundleIdentifier)
+        isScanningLeftovers = true
+        leftoversTask = Task {
+            let found = await LeftoverFinder().leftovers(for: app)
+            guard !Task.isCancelled, self.selectedAppID == app.id else { return }
+            self.leftovers = found
+            self.selectedLeftovers = Set(found.map(\.id))
+            self.isScanningLeftovers = false
+        }
+    }
+
+    func scanOrphans() async {
+        guard !isScanningOrphans else { return }
+        isScanningOrphans = true
+        if apps.isEmpty { apps = await AppScanner().scan() }
+        let installed = apps
+        orphans = await Task.detached { OrphanScanner().scan(installed: installed) }.value
+        selectedOrphans = [] // mai preselezionati
+        isScanningOrphans = false
+    }
+
+    // MARK: - Piani
+
+    func prepareUninstall() {
+        guard let app = selectedApp else { return }
+        do {
+            pendingPlan = try planner.plan(for: app, leftovers: leftovers.filter { selectedLeftovers.contains($0.id) })
+        } catch {
+            planError = error.localizedDescription
+        }
+    }
+
+    func prepareOrphanRemoval() {
+        let groups = orphans.filter { selectedOrphans.contains($0.id) }
+        guard !groups.isEmpty else { return }
+        pendingPlan = planner.plan(forOrphans: groups)
+    }
+
+    func confirm(using appModel: AppModel) async {
+        guard let plan = pendingPlan else { return }
+        pendingPlan = nil
+        if plan.module == .uninstaller, let app = selectedApp, RunningApps.isRunning(bundleIdentifier: app.bundleIdentifier) {
+            guard await RunningApps.quit(bundleIdentifier: app.bundleIdentifier) else {
+                appModel.lastError = "\(app.title) non si è chiusa: chiudila e riprova."
+                return
+            }
+        }
+        await appModel.execute(plan)
+        if plan.module == .uninstaller {
+            selectedAppID = nil
+            await scanApps()
+        } else {
+            await scanOrphans()
+        }
+    }
+}

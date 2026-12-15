@@ -37,7 +37,7 @@ struct RootView: View {
         case .overview: DashboardView()
         case .organizer: ComingSoonView(section: section, phase: 4)
         case .cleaner: ComingSoonView(section: section, phase: 3)
-        case .uninstaller: ComingSoonView(section: section, phase: 2)
+        case .uninstaller: UninstallerView()
         case .history: HistoryView()
         }
     }

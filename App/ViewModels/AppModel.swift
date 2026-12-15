@@ -1,5 +1,6 @@
 import AppKit
 import CoreEngine
+import Foundation
 import Observation
 
 @MainActor
@@ -40,6 +41,29 @@ final class AppModel {
             history = try await audit.batches()
         } catch {
             lastError = error.localizedDescription
+        }
+    }
+
+    /// Esegue un piano già confermato dall'utente e aggiorna Cronologia e toast.
+    @discardableResult
+    func execute(_ plan: ExecutionPlan) async -> BatchResult? {
+        guard let safetyLayer else {
+            lastError = "La cronologia non è disponibile: operazione non eseguita."
+            return nil
+        }
+        do {
+            let result = try await safetyLayer.execute(plan)
+            let freed = ByteCountFormatter.string(fromByteCount: result.bytesProcessed, countStyle: .file)
+            if result.failures.isEmpty && result.skipped == 0 {
+                toast = "Fatto: \(result.succeeded) elementi nel Cestino (\(freed))"
+            } else {
+                toast = "\(result.succeeded) elementi spostati, \(result.failures.count + result.skipped) non spostati"
+            }
+            await loadHistory()
+            return result
+        } catch {
+            lastError = error.localizedDescription
+            return nil
         }
     }
 

@@ -36,6 +36,10 @@ swift run orderly-cli trash ~/Downloads/x.dmg  # anteprima, non tocca nulla
 swift run orderly-cli trash --execute ~/Downloads/x.dmg
 swift run orderly-cli history
 swift run orderly-cli undo <id>
+swift run orderly-cli apps                     # app installate
+swift run orderly-cli leftovers Spotify        # file collegati a un'app
+swift run orderly-cli uninstall Spotify        # anteprima della disinstallazione
+swift run orderly-cli orphans                  # residui di app già rimosse
 ```
 
 ## Struttura
@@ -48,6 +52,8 @@ Packages/CoreEngine/
     Safety/                  SafetyGuard, ExecutionPlan, SafetyLayer, TrashManager,
                              AuditLogger (SQLite), PrivilegedRunner
     Permissions/             FullDiskAccessChecker
+    Uninstaller/             AppScanner, PlistParser, LeftoverFinder, OrphanScanner,
+                             UninstallPlanner, RunningApps
     Support/                 Log, percorsi, utilità filesystem
   Sources/CoreCLI/           orderly-cli
   Tests/CoreEngineTests/     test su cartelle temporanee
@@ -64,7 +70,7 @@ scripts/                     build, test, certificato
 ## Fasi
 
 1. ✅ Fondamenta e sicurezza (+ scheletro dell'interfaccia)
-2. Disinstalla App
+2. ✅ Disinstalla App (app installate con residui, residui orfani)
 3. Pulizia Disco
 4. Ordina File e Duplicati
 5. Interfaccia completa e Menu Bar

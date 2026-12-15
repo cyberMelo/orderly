@@ -12,6 +12,11 @@ uso: orderly-cli <comando> [opzioni]
   trash [--execute] <percorso>...  Mostra (o esegue con --execute) lo spostamento nel Cestino
   history [--limit N]              Elenca le ultime operazioni registrate
   undo <id-operazione>             Annulla un'operazione e ripristina i file
+
+  apps                             Elenca le app installate (escluse quelle Apple)
+  leftovers <app>                  Mostra i file collegati a un'app (nome, Bundle ID o percorso .app)
+  uninstall [--execute] <app>      Anteprima (o esecuzione) della disinstallazione completa
+  orphans                          Elenca i possibili residui di app già rimosse
 """
 
 func fail(_ message: String) -> Never {
@@ -35,6 +40,20 @@ func openLayer() -> (SafetyLayer, AuditLogger) {
     } catch {
         fail(error.localizedDescription)
     }
+}
+
+func findApp(_ query: String) async -> InstalledApp {
+    if query.lowercased().hasSuffix(".app"), let app = PlistParser.app(at: url(query)) {
+        var app = app
+        app.sizeInBytes = FileSystem.allocatedSize(of: app.url)
+        return app
+    }
+    let apps = await AppScanner().scan()
+    let lowered = query.lowercased()
+    if let app = apps.first(where: { $0.bundleIdentifier.lowercased() == lowered || $0.title.lowercased() == lowered || $0.name.lowercased() == lowered }) {
+        return app
+    }
+    fail("App \"\(query)\" non trovata. Usa `orderly-cli apps` per l'elenco.")
 }
 
 var arguments = Array(CommandLine.arguments.dropFirst())
@@ -121,6 +140,61 @@ case "undo":
     } catch {
         fail(error.localizedDescription)
     }
+
+case "apps":
+    let apps = await AppScanner().scan()
+    for app in apps {
+        let used = app.lastUsedDate.map { $0.formatted(date: .abbreviated, time: .omitted) } ?? "mai/sconosciuto"
+        print("\(app.title.padding(toLength: 32, withPad: " ", startingAt: 0)) \(format(app.sizeInBytes).padding(toLength: 10, withPad: " ", startingAt: 0)) \(used.padding(toLength: 14, withPad: " ", startingAt: 0)) \(app.bundleIdentifier)")
+    }
+    print("\n\(apps.count) app")
+
+case "leftovers", "uninstall":
+    let execute = arguments.contains("--execute")
+    guard let query = arguments.first(where: { $0 != "--execute" && $0 != "--dry-run" }) else { fail(usage) }
+    let app = await findApp(query)
+    let leftovers = await LeftoverFinder().leftovers(for: app)
+    let running = RunningApps.isRunning(bundleIdentifier: app.bundleIdentifier)
+    print("\(app.title) \(app.version ?? "") · \(app.bundleIdentifier)\(running ? " · IN ESECUZIONE" : "")")
+    print("  App: \(app.url.path(percentEncoded: false))  \(format(app.sizeInBytes))")
+    for leftover in leftovers {
+        let lock = leftover.requiresAdmin ? " [richiede password]" : ""
+        print("  \(format(leftover.sizeInBytes).padding(toLength: 10, withPad: " ", startingAt: 0)) \(leftover.url.path(percentEncoded: false))\(lock)\n             \(leftover.reason)")
+    }
+    if leftovers.isEmpty { print("  Nessun file collegato trovato.") }
+    guard command == "uninstall" else { exit(0) }
+    let plan: ExecutionPlan
+    do {
+        plan = try UninstallPlanner().plan(for: app, leftovers: leftovers)
+    } catch {
+        fail(error.localizedDescription)
+    }
+    print("\nTotale da rimuovere: \(format(plan.totalBytes)) in \(plan.items.count) elementi\(plan.requiresAdmin ? " (servirà la password)" : "")")
+    guard execute else {
+        print("Nessun file toccato. Aggiungi --execute per procedere.")
+        exit(0)
+    }
+    if running, !(await RunningApps.quit(bundleIdentifier: app.bundleIdentifier)) {
+        fail("\(app.title) è ancora in esecuzione: chiudila e riprova.")
+    }
+    let (layer, _) = openLayer()
+    do {
+        let result = try await layer.execute(plan)
+        print("Fatto: \(result.succeeded) elementi spostati, \(result.failures.count) errori. ID operazione: \(result.batchID.uuidString)")
+        for failure in result.failures { print("  errore: \(failure.source.lastPathComponent): \(failure.message)") }
+    } catch {
+        fail(error.localizedDescription)
+    }
+
+case "orphans":
+    let installed = await AppScanner().scan(includeDetails: false)
+    let groups = OrphanScanner().scan(installed: installed)
+    for group in groups {
+        let confidence = group.confidence == .high ? "probabile" : "da verificare"
+        print("\(format(group.sizeInBytes).padding(toLength: 10, withPad: " ", startingAt: 0)) \(group.bundleIdentifier)  (\(confidence))")
+        for item in group.items { print("             \(item.url.path(percentEncoded: false))") }
+    }
+    print("\n\(groups.count) possibili residui, \(format(groups.reduce(0) { $0 + $1.sizeInBytes })) in totale. Nessun file toccato.")
 
 case "help", "--help", "-h":
     print(usage)
