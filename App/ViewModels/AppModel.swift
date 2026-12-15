@@ -94,6 +94,25 @@ final class AppModel {
         }
     }
 
+    /// Elimina snapshot locali di Time Machine (definitivo, con password).
+    func deleteSnapshots(_ snapshots: [LocalSnapshot]) async {
+        guard let safetyLayer else { return }
+        do {
+            let result = try await safetyLayer.deleteSnapshots(snapshots)
+            if result.failures.isEmpty {
+                toast = "Eliminati \(result.succeeded) snapshot"
+            } else {
+                failureReport = FailureReport(
+                    message: "\(result.succeeded) snapshot eliminati, \(result.failures.count) no.\n" + (result.failures.first?.message ?? ""),
+                    needsAppManagement: false
+                )
+            }
+        } catch {
+            lastError = error.localizedDescription
+        }
+        await loadHistory()
+    }
+
     /// Elimina definitivamente gli elementi che un batch ha messo in quarantena.
     func purgeQuarantine(_ batch: AuditBatch) async {
         guard let safetyLayer else { return }

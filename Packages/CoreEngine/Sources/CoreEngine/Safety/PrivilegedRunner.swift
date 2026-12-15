@@ -7,6 +7,8 @@ public enum PrivilegedCommand: Sendable, Equatable {
     case move(from: URL, to: URL)
     /// Elimina definitivamente una cartella. Il SafetyLayer la usa solo dentro la quarantena di Orderly.
     case removeTree(URL)
+    /// Elimina uno snapshot locale di Time Machine (token `YYYY-MM-DD-HHMMSS`).
+    case deleteLocalSnapshot(String)
 }
 
 public enum PrivilegedError: Error, Equatable, Sendable, LocalizedError {
@@ -73,6 +75,9 @@ public struct PrivilegedRunner: PrivilegedExecuting {
                 lines.append("/bin/test ! -e \(destination) && /bin/mv -n -- \(source) \(destination)")
             case .removeTree(let url):
                 lines.append("/bin/rm -rf -- \(try quotedPath(url))")
+            case .deleteLocalSnapshot(let token):
+                guard APFSSnapshotManager.isValidToken(token) else { throw .invalidPath(token) }
+                lines.append("/usr/bin/tmutil deletelocalsnapshots \(try shellQuote(token))")
             }
         }
         return lines.joined(separator: " && ")

@@ -82,6 +82,8 @@ struct FakePrivileged: PrivilegedExecuting {
                 try FileManager.default.moveItem(at: from, to: to)
             case .removeTree(let url):
                 try FileManager.default.removeItem(at: url)
+            case .deleteLocalSnapshot:
+                break
             }
         }
         if let failure { throw failure }

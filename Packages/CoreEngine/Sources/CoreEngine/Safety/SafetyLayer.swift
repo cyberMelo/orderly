@@ -216,6 +216,43 @@ public actor SafetyLayer {
         !name.isEmpty && name != "." && name != ".." && !name.contains("/") && !name.contains("\0")
     }
 
+    // MARK: - Snapshot APFS
+
+    /// Elimina snapshot locali di Time Machine (definitivo, con password). Registrato nella Cronologia.
+    public func deleteSnapshots(_ snapshots: [LocalSnapshot]) async throws -> BatchResult {
+        let valid = snapshots.filter { APFSSnapshotManager.isValidToken($0.dateToken) }
+        let plan = ExecutionPlan(module: .cleaner, title: "Snapshot locali di Time Machine",
+                                 detail: "\(valid.count) snapshot", items: [])
+        try await audit.beginBatch(for: plan)
+        var failures: [BatchResult.Failure] = []
+        var succeeded = 0
+        do {
+            try await privileged.run(valid.map { .deleteLocalSnapshot($0.dateToken) },
+                                     prompt: "Orderly deve eliminare \(valid.count) snapshot locali di Time Machine.")
+        } catch {
+            failures = valid.map { .init(source: URL(filePath: "/" + $0.name), message: error.localizedDescription) }
+        }
+        let remaining = Set(((try? APFSSnapshotManager.list()) ?? []).map(\.dateToken))
+        for snapshot in valid {
+            let deleted = !remaining.contains(snapshot.dateToken)
+            if deleted { succeeded += 1 }
+            try await audit.record(batchID: plan.id, operation: .deletePermanently, source: URL(filePath: "/" + snapshot.name),
+                                   destination: nil, bytes: 0, requiresAdmin: true,
+                                   outcome: deleted ? .succeeded : .failed,
+                                   error: deleted ? nil : (failures.first?.message ?? "Snapshot ancora presente"))
+        }
+        if failures.isEmpty {
+            failures = valid.filter { remaining.contains($0.dateToken) }
+                .map { .init(source: URL(filePath: "/" + $0.name), message: "Snapshot ancora presente") }
+        } else if succeeded > 0 {
+            failures = valid.filter { remaining.contains($0.dateToken) }
+                .map { .init(source: URL(filePath: "/" + $0.name), message: failures[0].message) }
+        }
+        let status: BatchStatus = failures.isEmpty ? .completed : (succeeded > 0 ? .partial : .failed)
+        try await audit.setStatus(status, for: plan.id)
+        return BatchResult(batchID: plan.id, status: status, succeeded: succeeded, skipped: 0, failures: failures, bytesProcessed: 0)
+    }
+
     // MARK: - Quarantena
 
     /// Elimina definitivamente ciò che un batch ha messo in quarantena (serve la password: i file sono di root).

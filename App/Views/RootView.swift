@@ -48,7 +48,7 @@ struct RootView: View {
         switch section {
         case .overview: DashboardView()
         case .organizer: ComingSoonView(section: section, phase: 4)
-        case .cleaner: ComingSoonView(section: section, phase: 3)
+        case .cleaner: CleanerView()
         case .uninstaller: UninstallerView()
         case .history: HistoryView()
         }

@@ -1,3 +1,4 @@
+import AppKit
 import CoreEngine
 import Foundation
 
@@ -17,6 +18,9 @@ uso: orderly-cli <comando> [opzioni]
   leftovers <app>                  Mostra i file collegati a un'app (nome, Bundle ID o percorso .app)
   uninstall [--execute] <app>      Anteprima (o esecuzione) della disinstallazione completa
   orphans                          Elenca i possibili residui di app già rimosse
+
+  clean [--safe] [--execute]       Mostra cosa si può pulire (con --safe solo le voci consigliate)
+  snapshots                        Elenca gli snapshot locali di Time Machine
 """
 
 func fail(_ message: String) -> Never {
@@ -195,6 +199,46 @@ case "orphans":
         for item in group.items { print("             \(item.url.path(percentEncoded: false))") }
     }
     print("\n\(groups.count) possibili residui, \(format(groups.reduce(0) { $0 + $1.sizeInBytes })) in totale. Nessun file toccato.")
+
+case "clean":
+    let execute = arguments.contains("--execute")
+    let onlySafe = arguments.contains("--safe")
+    let settings = CleanerSettings.load()
+    let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+    let results = await CleanerScanner(settings: settings, runningBundleIDs: running)
+        .scan(CleanerTarget.defaults(settings: settings))
+    for category in CleanerCategory.allCases {
+        print("\n\(category.title) (\(category.badge))")
+        for result in results where result.target.category == category {
+            let mark = CleanerPlanner.recommended(results).contains(result.id) ? "[x]" : "[ ]"
+            print("  \(mark) \(result.target.title.padding(toLength: 36, withPad: " ", startingAt: 0)) \(format(result.sizeInBytes).padding(toLength: 10, withPad: " ", startingAt: 0)) \(result.items.count) elementi  \(result.target.displayPath)")
+        }
+    }
+    let chosen = onlySafe ? results.filter { CleanerPlanner.recommended(results).contains($0.id) } : []
+    if !chosen.isEmpty {
+        let plan = CleanerPlanner.plan(chosen)
+        print("\nConsigliati: \(format(plan.totalBytes)) in \(plan.items.count) elementi.")
+        if execute {
+            let (layer, _) = openLayer()
+            do {
+                let result = try await layer.execute(plan)
+                print("Fatto: \(result.succeeded) elementi nel Cestino, \(result.failures.count) errori. ID operazione: \(result.batchID.uuidString)")
+            } catch {
+                fail(error.localizedDescription)
+            }
+            exit(0)
+        }
+    }
+    print("\nNessun file toccato. Usa --safe --execute per spostare nel Cestino solo le voci consigliate.")
+
+case "snapshots":
+    do {
+        let snapshots = try APFSSnapshotManager.list()
+        if snapshots.isEmpty { print("Nessuno snapshot locale.") }
+        for snapshot in snapshots { print(snapshot.name) }
+    } catch {
+        fail(error.localizedDescription)
+    }
 
 case "help", "--help", "-h":
     print(usage)

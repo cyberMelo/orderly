@@ -40,7 +40,12 @@ swift run orderly-cli apps                     # app installate
 swift run orderly-cli leftovers Spotify        # file collegati a un'app
 swift run orderly-cli uninstall Spotify        # anteprima della disinstallazione
 swift run orderly-cli orphans                  # residui di app già rimosse
+swift run orderly-cli clean                    # spazio recuperabile per voce
+swift run orderly-cli clean --safe --execute   # solo voci consigliate, nel Cestino
+swift run orderly-cli snapshots                # snapshot locali di Time Machine
 ```
+
+Le preferenze della pulizia (percorsi protetti, soglie d'età, cartella dei progetti) sono in `~/Library/Application Support/Orderly/cleaner.json`.
 
 ## Struttura
 
@@ -54,6 +59,8 @@ Packages/CoreEngine/
     Permissions/             FullDiskAccessChecker
     Uninstaller/             AppScanner, PlistParser, LeftoverFinder, OrphanScanner,
                              UninstallPlanner, RunningApps
+    Cleaner/                 CleanerTarget, CleanerScanner, CleanerPlanner,
+                             CleanerSettings, APFSSnapshotManager
     Support/                 Log, percorsi, utilità filesystem
   Sources/CoreCLI/           orderly-cli
   Tests/CoreEngineTests/     test su cartelle temporanee
@@ -71,7 +78,7 @@ scripts/                     build, test, certificato
 
 1. ✅ Fondamenta e sicurezza (+ scheletro dell'interfaccia)
 2. ✅ Disinstalla App (app installate con residui, residui orfani)
-3. Pulizia Disco
+3. ✅ Pulizia Disco (cache, log, installer, allegati Mail, backup iOS, snapshot, strumenti sviluppatore)
 4. Ordina File e Duplicati
 5. Interfaccia completa e Menu Bar
 6. Monitoraggio cartelle e rifinitura
