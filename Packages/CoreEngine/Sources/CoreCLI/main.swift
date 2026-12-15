@@ -153,7 +153,7 @@ case "leftovers", "uninstall":
     let execute = arguments.contains("--execute")
     guard let query = arguments.first(where: { $0 != "--execute" && $0 != "--dry-run" }) else { fail(usage) }
     let app = await findApp(query)
-    let leftovers = await LeftoverFinder().leftovers(for: app)
+    let leftovers = await LeftoverFinder().leftovers(for: app, installed: AppScanner().scan(includeDetails: false))
     let running = RunningApps.isRunning(bundleIdentifier: app.bundleIdentifier)
     print("\(app.title) \(app.version ?? "") · \(app.bundleIdentifier)\(running ? " · IN ESECUZIONE" : "")")
     print("  App: \(app.url.path(percentEncoded: false))  \(format(app.sizeInBytes))")

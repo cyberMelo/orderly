@@ -30,7 +30,14 @@ public struct OrphanScanner: Sendable {
         "com.openssh", "org.python", "org.nodejs", "org.npmjs", "com.microsoft.vscode.", "org.mozilla.",
         "com.google.keystone", "com.google.softwareupdate", "org.swift", "com.jetbrains.toolbox",
         "com.oracle.java", "net.java.", "org.ruby-lang", "org.rust-lang", "com.vmware.fusion.",
+        // Stampa di macOS e miniature condivise tra più app.
+        "org.cups.", "org.freedesktop.",
+        // Librerie incluse in molte app: il nome non dice a quale app appartengono i dati.
+        "org.sparkle-project.", "com.plausiblelabs.crashreporter", "com.onevcat.kingfisher", "com.segment.storage",
     ]
+
+    /// Dati comuni a più app dello stesso sviluppatore: non sono orfani finché ne resta installata una.
+    static let sharedByVendor: Set<String> = ["com.microsoft.office", "com.microsoft.shared"]
 
     public let locations: [LeftoverLocation]
     public let whitelist: [String]
@@ -59,6 +66,10 @@ public struct OrphanScanner: Sendable {
     public func scan(installed: [InstalledApp]) -> [OrphanGroup] {
         let installedIDs = installed.map { $0.bundleIdentifier.lowercased() }
         let installedVendors = Set(installedIDs.compactMap(Self.vendor))
+        // Componenti interni alle app installate. Servono almeno tre parti, per non coprire un intero sviluppatore.
+        let embeddedIDs = installed
+            .reduce(into: Set<String>()) { $0.formUnion(AppScanner.embeddedBundleIdentifiers(in: $1.url)) }
+            .filter { $0.split(separator: ".").count >= 3 }
         var grouped: [String: [Leftover]] = [:]
         var registeredCache: [String: Bool] = [:]
 
@@ -69,6 +80,8 @@ public struct OrphanScanner: Sendable {
                 if whitelist.contains(where: { bundleID.hasPrefix($0) }) { continue }
                 // Appartiene a un'app installata (anche come helper o estensione)?
                 if installedIDs.contains(where: { bundleID == $0 || bundleID.hasPrefix($0 + ".") || $0.hasPrefix(bundleID + ".") }) { continue }
+                if embeddedIDs.contains(where: { bundleID == $0 || bundleID.hasPrefix($0 + ".") }) { continue }
+                if Self.sharedByVendor.contains(bundleID), Self.vendor(bundleID).map(installedVendors.contains) == true { continue }
                 let registered = registeredCache[bundleID] ?? isRegisteredWithSystem(bundleID)
                 registeredCache[bundleID] = registered
                 if registered { continue }

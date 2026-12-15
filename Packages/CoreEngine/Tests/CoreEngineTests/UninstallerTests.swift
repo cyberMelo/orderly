@@ -65,7 +65,7 @@ struct UninstallerTests {
         let systemLeftover = sandbox.root.appending(path: "SystemLibrary/LaunchDaemons/com.spotify.client.update.plist")
         try Data().write(to: systemLeftover)
 
-        let found = await LeftoverFinder(locations: locations).leftovers(for: app)
+        let found = await LeftoverFinder(locations: locations).leftovers(for: app, installed: [app])
         let names = Set(found.map(\.url.lastPathComponent))
         #expect(names == [
             "com.spotify.client.plist", "com.spotify.client", "Spotify", "com.spotify.client.savedState",
@@ -86,8 +86,22 @@ struct UninstallerTests {
         try sandbox.file("Library/Caches/com.apple.Spotify/x")
         try sandbox.file("Library/Caches/spotify.com.client/x")
 
-        let found = await LeftoverFinder(locations: locations).leftovers(for: app)
+        let found = await LeftoverFinder(locations: locations).leftovers(for: app, installed: [app])
         #expect(found.isEmpty, "Trovati: \(found.map(\.url.lastPathComponent))")
+    }
+
+    @Test("Non propone i file di un'altra app installata con Bundle ID più lungo")
+    func keepsFilesOfSiblingApps() async throws {
+        let (sandbox, app, locations) = try finderFixture()
+        try sandbox.file("Library/Preferences/com.spotify.client.plist")
+        try sandbox.file("Library/Caches/com.spotify.client.helper/x")
+        try sandbox.file("Library/Preferences/com.spotify.client.beta.plist")
+        try sandbox.file("Library/Caches/com.spotify.client.beta.helper/x")
+        try sandbox.file("Library/Group Containers/ABCDE12345.com.spotify.client.beta/x")
+        let beta = InstalledApp(url: URL(filePath: "/Applications/Spotify Beta.app"), bundleIdentifier: "com.spotify.client.beta", name: "Spotify Beta")
+
+        let found = await LeftoverFinder(locations: locations).leftovers(for: app, installed: [app, beta])
+        #expect(Set(found.map(\.url.lastPathComponent)) == ["com.spotify.client.plist", "com.spotify.client.helper"])
     }
 
     @Test("Nomi corti o generici non fanno match per nome")
@@ -111,7 +125,7 @@ struct UninstallerTests {
         let unrelated = sandbox.home.appending(path: "Library/LaunchAgents/com.other.agent.plist")
         try PropertyListSerialization.data(fromPropertyList: ["Program": "/usr/local/bin/other"], format: .xml, options: 0).write(to: unrelated)
 
-        let found = await LeftoverFinder(locations: locations).leftovers(for: app)
+        let found = await LeftoverFinder(locations: locations).leftovers(for: app, installed: [app])
         #expect(found.map(\.url.lastPathComponent) == ["com.vendor.updater.plist"])
         #expect(found.first?.match == .launchTarget)
     }
@@ -142,6 +156,33 @@ struct UninstallerTests {
         #expect(groups.first { $0.bundleIdentifier == "com.spotify.old-player" }?.confidence == .medium)
     }
 
+    @Test("Non segnala componenti interni di app installate, librerie comuni e dati condivisi")
+    func ignoresEmbeddedAndSharedIdentifiers() throws {
+        let sandbox = try Sandbox()
+        let apps = sandbox.root.appending(path: "Applications", directoryHint: .isDirectory)
+        let zoomURL = try makeApp(in: apps, file: "zoom.us", bundleID: "us.zoom.xos")
+        try makeApp(in: zoomURL.appending(path: "Contents/Frameworks"), file: "ZoomClips", bundleID: "us.zoom.ZoomClips")
+        try makeApp(in: zoomURL.appending(path: "Contents/Library/LaunchAgents"), file: "ZoomUpdater", bundleID: "us.zoom.updater")
+        try makeApp(in: zoomURL.appending(path: "Contents/Frameworks"), file: "Short", bundleID: "com.gone")
+        let wordURL = try makeApp(in: apps, file: "Word", bundleID: "com.microsoft.Word")
+
+        try sandbox.file("Library/Preferences/us.zoom.ZoomClips.plist")        // componente interno
+        try sandbox.file("Library/Preferences/us.zoom.updater.config.plist")   // dati del componente interno
+        try sandbox.file("Library/Preferences/us.zoom.removed.plist")          // non più presente
+        try sandbox.file("Library/Preferences/com.gone.app.plist")             // un ID di due parti non copre lo sviluppatore
+        try sandbox.file("Library/Preferences/org.cups.PrintingPrefs.plist")   // macOS
+        try sandbox.file("Library/Caches/org.freedesktop.thumbnails/x")        // condivisa
+        try sandbox.file("Library/Caches/com.plausiblelabs.crashreporter.data/x")
+        try sandbox.file("Library/Preferences/com.microsoft.office.plist")     // condiviso tra app Office
+
+        let scanner = OrphanScanner(home: sandbox.home, isRegisteredWithSystem: { _ in false })
+        let zoom = try #require(PlistParser.app(at: zoomURL))
+        let word = try #require(PlistParser.app(at: wordURL))
+        #expect(Set(scanner.scan(installed: [zoom, word]).map(\.bundleIdentifier)) == ["us.zoom.removed", "com.gone.app"])
+        // Senza più app Microsoft, i dati condivisi diventano orfani.
+        #expect(scanner.scan(installed: [zoom]).map(\.bundleIdentifier).contains("com.microsoft.office"))
+    }
+
     @Test("Riconosce solo nomi in stile Bundle ID")
     func parsesBundleIdentifiers() {
         #expect(OrphanScanner.bundleIdentifier(fromName: "com.vendor.app.plist", isDirectory: false) == "com.vendor.app")
@@ -159,7 +200,7 @@ struct UninstallerTests {
         let (sandbox, app, locations) = try finderFixture()
         try sandbox.file("Library/Preferences/com.spotify.client.plist")
         try Data().write(to: sandbox.root.appending(path: "SystemLibrary/LaunchDaemons/com.spotify.client.plist"))
-        let leftovers = await LeftoverFinder(locations: locations).leftovers(for: app)
+        let leftovers = await LeftoverFinder(locations: locations).leftovers(for: app, installed: [app])
 
         let plan = try UninstallPlanner(safetyGuard: sandbox.safetyGuard).plan(for: app, leftovers: leftovers)
         #expect(plan.module == .uninstaller)
@@ -182,7 +223,7 @@ struct UninstallerTests {
     func uninstallAndUndo() async throws {
         let (sandbox, app, locations) = try finderFixture()
         let prefs = try sandbox.file("Library/Preferences/com.spotify.client.plist", contents: "prefs")
-        let leftovers = await LeftoverFinder(locations: locations).leftovers(for: app)
+        let leftovers = await LeftoverFinder(locations: locations).leftovers(for: app, installed: [app])
         let plan = try UninstallPlanner(safetyGuard: sandbox.safetyGuard).plan(for: app, leftovers: leftovers)
         let (layer, _) = try sandbox.makeLayer()
 

@@ -70,8 +70,9 @@ final class UninstallerModel {
         guard let app else { return }
         isRunning = RunningApps.isRunning(bundleIdentifier: app.bundleIdentifier)
         isScanningLeftovers = true
+        let installed = apps
         leftoversTask = Task {
-            let found = await LeftoverFinder().leftovers(for: app)
+            let found = await LeftoverFinder().leftovers(for: app, installed: installed)
             guard !Task.isCancelled, self.selectedAppID == app.id else { return }
             self.leftovers = found
             self.selectedLeftovers = Set(found.map(\.id))

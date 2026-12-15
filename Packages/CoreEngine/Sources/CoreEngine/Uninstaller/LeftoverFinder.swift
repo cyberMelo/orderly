@@ -97,16 +97,22 @@ public struct LeftoverFinder: Sendable {
         self.locations = locations
     }
 
-    /// Cerca in parallelo in tutte le cartelle.
-    public func leftovers(for app: InstalledApp) async -> [Leftover] {
+    /// Cerca in parallelo in tutte le cartelle. `installed` serve a escludere i file di altre app
+    /// il cui Bundle ID inizia con quello di `app` (es. `com.google.Chrome.canary` per `com.google.Chrome`).
+    public func leftovers(for app: InstalledApp, installed: [InstalledApp]) async -> [Leftover] {
         guard !app.isAppleApp else { return [] }
+        let prefix = app.bundleIdentifier.lowercased() + "."
+        let otherIDs = installed.map { $0.bundleIdentifier.lowercased() }.filter { $0.hasPrefix(prefix) }
         let results = await withTaskGroup(of: [Leftover].self) { group in
             for location in locations {
                 group.addTask { Self.scan(location, for: app) }
             }
             var all: [Leftover] = []
             for await found in group { all.append(contentsOf: found) }
-            return all
+            return all.filter { leftover in
+                let name = leftover.url.lastPathComponent.lowercased()
+                return !otherIDs.contains { Self.matchesBundleIdentifier(name, $0) }
+            }
         }
         return results.sorted { $0.url.path(percentEncoded: false) < $1.url.path(percentEncoded: false) }
     }

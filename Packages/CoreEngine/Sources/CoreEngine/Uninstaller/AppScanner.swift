@@ -53,6 +53,19 @@ public struct AppScanner: Sendable {
         return detailed.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
+    /// Bundle ID (minuscoli) dell'app e di tutti i componenti al suo interno: helper, aggiornatori, framework.
+    /// Spesso hanno un identificativo che non inizia con quello dell'app (es. `us.zoom.ZoomClips` in `us.zoom.xos`).
+    public static func embeddedBundleIdentifiers(in bundleURL: URL) -> Set<String> {
+        guard let enumerator = FileManager.default.enumerator(at: bundleURL, includingPropertiesForKeys: nil) else { return [] }
+        var identifiers: Set<String> = []
+        for case let url as URL in enumerator where url.lastPathComponent == "Info.plist" {
+            if let identifier = PlistParser.dictionary(at: url)?["CFBundleIdentifier"] as? String {
+                identifiers.insert(identifier.lowercased())
+            }
+        }
+        return identifiers
+    }
+
     /// Data di ultimo utilizzo da Spotlight, se disponibile.
     public static func lastUsedDate(of url: URL) -> Date? {
         guard let item = MDItemCreateWithURL(kCFAllocatorDefault, url as CFURL) else { return nil }
