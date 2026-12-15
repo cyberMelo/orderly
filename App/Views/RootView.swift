@@ -26,6 +26,18 @@ struct RootView: View {
             .navigationTitle(section.title)
         }
         .overlay(alignment: .bottomTrailing) { ToastOverlay() }
+        .alert(
+            "Alcuni elementi non sono stati spostati",
+            isPresented: Binding(get: { model.failureReport != nil }, set: { if !$0 { model.failureReport = nil } }),
+            presenting: model.failureReport
+        ) { report in
+            if report.needsAppManagement {
+                Button("Apri Gestione app") { model.openAppManagementSettings() }
+            }
+            Button("OK", role: .cancel) {}
+        } message: { report in
+            Text(report.message)
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refreshFullDiskAccess()
         }

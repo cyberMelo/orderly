@@ -34,7 +34,7 @@ struct UninstallerView: View {
                 confirmTitle: plan.module == .uninstaller ? "Disinstalla" : "Rimuovi residui",
                 destructive: true
             ) {
-                Task { await model.confirm(using: appModel) }
+                Task { await model.confirm(plan, using: appModel) }
             }
         }
         .alert("Impossibile procedere", isPresented: Binding(get: { model.planError != nil }, set: { if !$0 { model.planError = nil } })) {

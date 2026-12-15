@@ -52,8 +52,8 @@ struct ConfirmationSheet: View {
                 Button("Annulla", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button(confirmTitle, role: destructive ? .destructive : nil) {
-                    dismiss()
                     onConfirm()
+                    dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.glassProminent)

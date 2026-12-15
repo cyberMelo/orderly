@@ -107,8 +107,9 @@ final class UninstallerModel {
         pendingPlan = planner.plan(forOrphans: groups)
     }
 
-    func confirm(using appModel: AppModel) async {
-        guard let plan = pendingPlan else { return }
+    /// Il piano arriva dallo sheet: quando lo sheet si chiude `pendingPlan` torna nil,
+    /// quindi non va riletto da lì (era il motivo per cui la conferma non faceva nulla).
+    func confirm(_ plan: ExecutionPlan, using appModel: AppModel) async {
         pendingPlan = nil
         if plan.module == .uninstaller, let app = selectedApp, RunningApps.isRunning(bundleIdentifier: app.bundleIdentifier) {
             guard await RunningApps.quit(bundleIdentifier: app.bundleIdentifier) else {

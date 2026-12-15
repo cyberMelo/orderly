@@ -11,6 +11,18 @@ final class AppModel {
     var history: [AuditBatch] = []
     var lastError: String?
     var toast: String?
+    /// Resoconto degli elementi non spostati, mostrato in un avviso (non sparisce da solo).
+    var failureReport: FailureReport?
+
+    struct FailureReport: Identifiable {
+        let id = UUID()
+        let message: String
+        /// Almeno un'app non è stata rimossa per mancanza del permesso "Gestione app".
+        let needsAppManagement: Bool
+    }
+
+    /// Impostazioni di Sistema › Privacy e sicurezza › Gestione app.
+    static let appManagementSettingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles")!
 
     private var audit: AuditLogger?
     private var safetyLayer: SafetyLayer?
@@ -29,6 +41,10 @@ final class AppModel {
 
     func refreshFullDiskAccess() {
         fullDiskAccess = FullDiskAccessChecker().check()
+    }
+
+    func openAppManagementSettings() {
+        NSWorkspace.shared.open(Self.appManagementSettingsURL)
     }
 
     func openFullDiskAccessSettings() {
@@ -57,7 +73,16 @@ final class AppModel {
             if result.failures.isEmpty && result.skipped == 0 {
                 toast = "Fatto: \(result.succeeded) elementi nel Cestino (\(freed))"
             } else {
-                toast = "\(result.succeeded) elementi spostati, \(result.failures.count + result.skipped) non spostati"
+                toast = nil
+                let lines = result.failures.prefix(6).map { "• \($0.source.lastPathComponent): \($0.message)" }
+                var message = "\(result.succeeded) elementi spostati, \(result.failures.count + result.skipped) no."
+                if result.skipped > 0 { message += "\n• \(result.skipped) annullati (password non inserita)." }
+                if !lines.isEmpty { message += "\n" + lines.joined(separator: "\n") }
+                let appBlocked = result.failures.contains { $0.source.pathExtension.lowercased() == "app" }
+                if appBlocked {
+                    message += "\n\nmacOS blocca la rimozione delle app finché Orderly non ha il permesso \"Gestione app\". Attivalo in Impostazioni di Sistema e riprova."
+                }
+                failureReport = FailureReport(message: message, needsAppManagement: appBlocked)
             }
             await loadHistory()
             return result
