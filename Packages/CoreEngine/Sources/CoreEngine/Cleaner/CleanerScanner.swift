@@ -21,19 +21,24 @@ public struct CleanerResult: Sendable, Identifiable, Hashable {
 public struct CleanerScanner: Sendable {
     public let settings: CleanerSettings
     public let safetyGuard: SafetyGuard
-    /// Bundle ID delle app aperte: le loro cache non si toccano.
-    public let runningBundleIDs: Set<String>
+    /// App aperte: le loro cache e i loro log non si toccano.
+    public let runningApps: OpenAppsSnapshot
     public let now: Date
+    /// Nomi di cartella (minuscoli) che appartengono ad app aperte o protette.
+    private let protectedNames: Set<String>
 
     public init(
         settings: CleanerSettings = .load(),
         safetyGuard: SafetyGuard = SafetyGuard(),
-        runningBundleIDs: Set<String> = [],
+        runningApps: OpenAppsSnapshot = OpenAppsSnapshot(),
         now: Date = .now
     ) {
         self.settings = settings
         self.safetyGuard = safetyGuard
-        self.runningBundleIDs = Set(runningBundleIDs.map { $0.lowercased() })
+        self.runningApps = runningApps
+        self.protectedNames = Self.folderNames(
+            bundleIDs: runningApps.bundleIDs.union(settings.protectedBundleIDs), appNames: runningApps.names
+        )
         self.now = now
     }
 
@@ -83,8 +88,23 @@ public struct CleanerScanner: Sendable {
     }
 
     private func belongsToRunningOrProtectedApp(_ name: String) -> Bool {
-        let protected = runningBundleIDs.union(settings.protectedBundleIDs.map { $0.lowercased() })
-        return protected.contains { name == $0 || name.hasPrefix($0 + ".") }
+        protectedNames.contains { name == $0 || name.hasPrefix($0 + ".") }
+    }
+
+    /// Non tutte le app usano il Bundle ID come nome di cartella: `com.google.Chrome` usa `Caches/Google`.
+    /// Oltre al Bundle ID si confrontano quindi produttore, nome nel Bundle ID e nome dell'app.
+    /// Nel dubbio si salta una cartella in più: è l'errore meno dannoso.
+    static func folderNames(bundleIDs: Set<String>, appNames: Set<String>) -> Set<String> {
+        var names = Set(appNames.map { $0.lowercased() })
+        for id in bundleIDs.map({ $0.lowercased() }) {
+            names.insert(id)
+            let parts = id.split(separator: ".").map(String.init)
+            guard parts.count >= 3, !id.hasPrefix("com.apple.") else { continue }
+            names.insert(parts[1])
+            names.formUnion(parts.dropFirst(2))
+        }
+        names.remove("")
+        return names
     }
 
     private func isUserProtected(_ url: URL) -> Bool {

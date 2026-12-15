@@ -84,6 +84,8 @@ extension CleanerTarget {
     /// Prefissi di cache mai toccati: sistema e dati che macOS non ricrea volentieri.
     static let protectedCachePrefixes = [
         "com.apple.", "cloudkit", "familycircle", "geoservices", "metadata", "com.crashlytics",
+        // Servizi di macOS senza prefisso com.apple:
+        "passkit", "gamekit", "animoji", "askpermissiond", "mbuseragent",
         // Gestite dalla sezione Sviluppatore:
         "homebrew", "pip", "yarn", "com.microsoft.vscode.shipit",
     ]
@@ -100,7 +102,7 @@ extension CleanerTarget {
             CleanerTarget(
                 id: "user-logs", title: "Log e rapporti diagnostici",
                 note: "Registri delle app e rapporti sugli arresti: utili solo per il supporto tecnico.",
-                category: .safe, source: .contents(of: h("Library/Logs"))
+                category: .safe, source: .contents(of: h("Library/Logs"), excludingPrefixes: ["com.apple."])
             ),
             CleanerTarget(
                 id: "old-installers", title: "Vecchi installer",

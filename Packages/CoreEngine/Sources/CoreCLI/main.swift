@@ -1,4 +1,3 @@
-import AppKit
 import CoreEngine
 import Foundation
 
@@ -204,8 +203,7 @@ case "clean":
     let execute = arguments.contains("--execute")
     let onlySafe = arguments.contains("--safe")
     let settings = CleanerSettings.load()
-    let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
-    let results = await CleanerScanner(settings: settings, runningBundleIDs: running)
+    let results = await CleanerScanner(settings: settings, runningApps: .current())
         .scan(CleanerTarget.defaults(settings: settings))
     for category in CleanerCategory.allCases {
         print("\n\(category.title) (\(category.badge))")

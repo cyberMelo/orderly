@@ -36,8 +36,7 @@ final class CleanerModel {
         isScanning = true
         scanTask = Task {
             let settings = CleanerSettings.load()
-            let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
-            let found = await CleanerScanner(settings: settings, runningBundleIDs: running)
+            let found = await CleanerScanner(settings: settings, runningApps: .current())
                 .scan(CleanerTarget.defaults(settings: settings))
             let snaps = await Task.detached { (try? APFSSnapshotManager.list()) ?? [] }.value
             guard !Task.isCancelled else { return }

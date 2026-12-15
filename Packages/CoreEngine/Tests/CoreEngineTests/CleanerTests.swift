@@ -11,8 +11,8 @@ struct CleanerTests {
         try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path(percentEncoded: false))
     }
 
-    func scanner(_ sandbox: Sandbox, settings: CleanerSettings = CleanerSettings(), running: Set<String> = []) -> CleanerScanner {
-        CleanerScanner(settings: settings, safetyGuard: sandbox.safetyGuard, runningBundleIDs: running, now: now)
+    func scanner(_ sandbox: Sandbox, settings: CleanerSettings = CleanerSettings(), running: Set<String> = [], names: Set<String> = []) -> CleanerScanner {
+        CleanerScanner(settings: settings, safetyGuard: sandbox.safetyGuard, runningApps: OpenAppsSnapshot(bundleIDs: running, names: names), now: now)
     }
 
     func result(_ results: [CleanerResult], _ id: String) -> CleanerResult? {
@@ -35,6 +35,31 @@ struct CleanerTests {
         #expect(caches.sizeInBytes > 0)
         // Homebrew compare solo tra gli strumenti sviluppatore.
         #expect(result(results, "package-caches")?.items.map(\.url.lastPathComponent) == ["Homebrew"])
+    }
+
+    @Test("App aperte riconosciute anche da produttore e nome, non solo dal Bundle ID")
+    func runningAppsByFolderName() async throws {
+        let sandbox = try Sandbox()
+        try sandbox.file("Library/Caches/Google/Chrome/Default/a")
+        try sandbox.file("Library/Caches/PassKit/a")
+        try sandbox.file("Library/Caches/com.spotify.client/a")
+        try sandbox.file("Library/Logs/Claude/main.log")
+        try sandbox.file("Library/Logs/claude.log")
+        try sandbox.file("Library/Logs/com.apple.AMPLibraryAgent/a")
+        try sandbox.file("Library/Logs/zoom.us/a")
+
+        let open = await scanner(sandbox, running: ["com.google.Chrome", "com.anthropic.claudefordesktop"], names: ["Claude"])
+            .scan(CleanerTarget.defaults(home: sandbox.home))
+        #expect(result(open, "user-caches")?.items.map(\.url.lastPathComponent) == ["com.spotify.client"])
+        #expect(result(open, "user-logs")?.items.map(\.url.lastPathComponent) == ["zoom.us"])
+
+        // Ad app chiuse le stesse cartelle tornano pulibili; quelle di sistema mai.
+        let closed = await scanner(sandbox).scan(CleanerTarget.defaults(home: sandbox.home))
+        #expect(Set(result(closed, "user-caches")?.items.map(\.url.lastPathComponent) ?? []) == ["Google", "com.spotify.client"])
+        #expect(Set(result(closed, "user-logs")?.items.map(\.url.lastPathComponent) ?? []) == ["Claude", "claude.log", "zoom.us"])
+
+        let helper = URL(filePath: "/Applications/OneDrive.app/Contents/OneDrive Sync Service.app")
+        #expect(OpenAppsSnapshot.outermostAppName(helper) == "OneDrive")
     }
 
     @Test("Vecchi installer: solo estensioni giuste e più vecchi della soglia")
