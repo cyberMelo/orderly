@@ -60,9 +60,17 @@ struct FakeTrash: Trashing {
 /// Esecutore "root" finto: applica i comandi con FileManager, senza password.
 struct FakePrivileged: PrivilegedExecuting {
     var shouldCancel = false
+    /// Simula un comando che si ferma dopo aver eseguito solo i primi N comandi.
+    var failAfter: Int?
 
     func run(_ commands: [PrivilegedCommand], prompt: String) async throws {
         if shouldCancel { throw PrivilegedError.cancelledByUser }
+        var commands = commands
+        var failure: PrivilegedError?
+        if let failAfter, failAfter < commands.count {
+            commands = Array(commands.prefix(failAfter))
+            failure = .failed("mv: rename failed: Permission denied")
+        }
         // Verifica che i comandi siano sempre renderizzabili in modo sicuro.
         _ = try PrivilegedRunner.renderShellScript(commands)
         for command in commands {
@@ -74,5 +82,6 @@ struct FakePrivileged: PrivilegedExecuting {
                 try FileManager.default.moveItem(at: from, to: to)
             }
         }
+        if let failure { throw failure }
     }
 }

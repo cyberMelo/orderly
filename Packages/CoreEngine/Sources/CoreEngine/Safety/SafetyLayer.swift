@@ -194,17 +194,20 @@ public actor SafetyLayer {
         }
         guard !planned.isEmpty else { return results }
 
+        var runError: (any Error)?
         do {
             try await privileged.run(commands, prompt: "Orderly deve spostare \(planned.count) elementi di sistema nella quarantena.")
-            for (item, destination) in planned {
-                if FileSystem.itemExists(at: destination) {
-                    results.append((item, .success(destination)))
-                } else {
-                    results.append((item, .failure(PrivilegedError.failed("Elemento non trovato in quarantena."))))
-                }
-            }
         } catch {
-            for (item, _) in planned { results.append((item, .failure(error))) }
+            runError = error
+        }
+        // Anche se il comando si è fermato a metà, ciò che è già in quarantena va registrato come riuscito:
+        // altrimenti non si potrebbe più ripristinare dalla Cronologia.
+        for (item, destination) in planned {
+            if FileSystem.itemExists(at: destination), !FileSystem.itemExists(at: item.source) {
+                results.append((item, .success(destination)))
+            } else {
+                results.append((item, .failure(runError ?? PrivilegedError.failed("Elemento non trovato in quarantena."))))
+            }
         }
         return results
     }

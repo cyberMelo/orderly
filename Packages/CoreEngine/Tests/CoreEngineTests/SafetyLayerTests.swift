@@ -141,6 +141,29 @@ struct SafetyLayerTests {
         #expect(FileSystem.itemExists(at: leftover))
     }
 
+    @Test("Se il comando con password si ferma a metà, ciò che è già spostato resta ripristinabile")
+    func partialPrivilegedFailure() async throws {
+        let sandbox = try Sandbox()
+        // mkdir + primo spostamento, poi errore sul secondo.
+        let (layer, audit) = try sandbox.makeLayer(privileged: FakePrivileged(failAfter: 2))
+        let first = try sandbox.file("SystemLike/LaunchDaemons/com.example.a.plist", contents: "a")
+        let second = try sandbox.file("SystemLike/LaunchDaemons/com.example.b.plist", contents: "b")
+        let plan = ExecutionPlan(module: .uninstaller, title: "Parziale", items: [
+            ExecutionItem(source: first, action: .trash, reason: "Residuo", requiresAdmin: true),
+            ExecutionItem(source: second, action: .trash, reason: "Residuo", requiresAdmin: true),
+        ])
+        let result = try await layer.execute(plan)
+        #expect(result.status == .partial)
+        #expect(result.succeeded == 1)
+        #expect(FileSystem.itemExists(at: second))
+        let outcomes = try await audit.entries(batchID: plan.id).map(\.outcome)
+        #expect(outcomes.sorted { $0.rawValue < $1.rawValue } == [.failed, .succeeded])
+
+        let undo = try await layer.undo(batchID: plan.id)
+        #expect(undo.restored == 1)
+        #expect(try sandbox.read(first) == "a")
+    }
+
     @Test("Una rinomina con / viene rifiutata")
     func rejectsBadNames() async throws {
         let sandbox = try Sandbox()

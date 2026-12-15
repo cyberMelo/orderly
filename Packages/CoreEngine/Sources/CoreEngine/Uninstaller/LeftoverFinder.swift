@@ -114,7 +114,26 @@ public struct LeftoverFinder: Sendable {
                 return !otherIDs.contains { Self.matchesBundleIdentifier(name, $0) }
             }
         }
-        return results.sorted { $0.url.path(percentEncoded: false) < $1.url.path(percentEncoded: false) }
+        return (results + helperTools(launchedBy: results)).sorted { $0.url.path(percentEncoded: false) < $1.url.path(percentEncoded: false) }
+    }
+
+    /// Gli strumenti con privilegi (es. /Library/PrivilegedHelperTools/com.vendor.Helper) avviati da un plist
+    /// di avvio già riconosciuto come residuo. Spesso hanno un nome di sviluppatore, non dell'app.
+    func helperTools(launchedBy found: [Leftover]) -> [Leftover] {
+        let known = Set(found.map { SafetyGuard.canonicalPath($0.url) })
+        var helpers: [Leftover] = []
+        for leftover in found where leftover.location.inspectsLaunchPlists {
+            for program in Self.programs(inLaunchPlist: leftover.url) {
+                let url = URL(filePath: program)
+                let path = SafetyGuard.canonicalPath(url)
+                guard !known.contains(path), FileSystem.itemExists(at: url),
+                      !helpers.contains(where: { SafetyGuard.canonicalPath($0.url) == path }),
+                      let location = locations.first(where: { $0.label != leftover.location.label && SafetyGuard.path(path, isInside: SafetyGuard.canonicalPath($0.url)) })
+                else { continue }
+                helpers.append(Leftover(url: url, location: location, match: .launchTarget, sizeInBytes: FileSystem.allocatedSize(of: url)))
+            }
+        }
+        return helpers
     }
 
     static func scan(_ location: LeftoverLocation, for app: InstalledApp) -> [Leftover] {
@@ -127,7 +146,7 @@ public struct LeftoverFinder: Sendable {
             let match: Leftover.Match?
             if let m = matchByName(child.lastPathComponent, isDirectory: FileSystem.isDirectory(child), app: app) {
                 match = m
-            } else if location.inspectsLaunchPlists, launchPlist(child, launches: appPath) {
+            } else if location.inspectsLaunchPlists, launchPlist(child, belongsTo: app, appPath: appPath) {
                 match = .launchTarget
             } else {
                 match = nil
@@ -174,15 +193,26 @@ public struct LeftoverFinder: Sendable {
         return false
     }
 
-    /// `true` se il plist di avvio lancia un eseguibile dentro il bundle dell'app.
-    static func launchPlist(_ url: URL, launches appPath: String) -> Bool {
+    /// `true` se il plist di avvio dichiara l'app (`AssociatedBundleIdentifiers`)
+    /// o lancia un eseguibile dentro il suo bundle.
+    static func launchPlist(_ url: URL, belongsTo app: InstalledApp, appPath: String) -> Bool {
         guard url.pathExtension.lowercased() == "plist", let plist = PlistParser.dictionary(at: url) else { return false }
+        let bundleID = app.bundleIdentifier.lowercased()
+        var associated: [String] = []
+        if let list = plist["AssociatedBundleIdentifiers"] as? [String] { associated = list }
+        if let single = plist["AssociatedBundleIdentifiers"] as? String { associated = [single] }
+        if associated.contains(where: { $0.lowercased() == bundleID }) { return true }
+        return programs(inLaunchPlist: url, plist: plist).contains { program in
+            SafetyGuard.path(SafetyGuard.canonicalPath(URL(filePath: program)), isInside: appPath)
+        }
+    }
+
+    /// Percorsi assoluti dei programmi avviati da un plist di avvio.
+    static func programs(inLaunchPlist url: URL, plist: [String: Any]? = nil) -> [String] {
+        guard let plist = plist ?? PlistParser.dictionary(at: url) else { return [] }
         var programs: [String] = []
         if let program = plist["Program"] as? String { programs.append(program) }
         if let arguments = plist["ProgramArguments"] as? [String], let first = arguments.first { programs.append(first) }
-        return programs.contains { program in
-            guard program.hasPrefix("/") else { return false }
-            return SafetyGuard.path(SafetyGuard.canonicalPath(URL(filePath: program)), isInside: appPath)
-        }
+        return programs.filter { $0.hasPrefix("/") }
     }
 }

@@ -130,6 +130,30 @@ struct UninstallerTests {
         #expect(found.first?.match == .launchTarget)
     }
 
+    @Test("Riconosce il servizio di sistema dichiarato con AssociatedBundleIdentifiers e il suo strumento con privilegi")
+    func detectsAssociatedDaemonAndHelperTool() async throws {
+        let (sandbox, app, locations) = try finderFixture()
+        let system = sandbox.root.appending(path: "SystemLibrary")
+        let helper = system.appending(path: "PrivilegedHelperTools/com.vendor.Helper")
+        try Data(repeating: 2, count: 4096).write(to: helper)
+        let daemon = system.appending(path: "LaunchDaemons/com.vendor.Helper.plist")
+        try PropertyListSerialization.data(fromPropertyList: [
+            "Label": "com.vendor.Helper",
+            "Program": helper.path(percentEncoded: false),
+            "AssociatedBundleIdentifiers": ["com.spotify.client"],
+        ], format: .xml, options: 0).write(to: daemon)
+        // Un altro demone dello stesso sviluppatore ma di un'altra app non va toccato.
+        let otherHelper = system.appending(path: "PrivilegedHelperTools/com.vendor.Other")
+        try Data().write(to: otherHelper)
+        try PropertyListSerialization.data(fromPropertyList: [
+            "Program": otherHelper.path(percentEncoded: false), "AssociatedBundleIdentifiers": ["com.vendor.other"],
+        ], format: .xml, options: 0).write(to: system.appending(path: "LaunchDaemons/com.vendor.Other.plist"))
+
+        let found = await LeftoverFinder(locations: locations).leftovers(for: app, installed: [app])
+        #expect(Set(found.map(\.url.lastPathComponent)) == ["com.vendor.Helper.plist", "com.vendor.Helper"])
+        #expect(found.allSatisfy { $0.requiresAdmin && $0.match == .launchTarget })
+    }
+
     // MARK: - OrphanScanner
 
     @Test("Segnala gli orfani, rispettando app installate, whitelist e app note al sistema")
@@ -209,6 +233,16 @@ struct UninstallerTests {
         #expect(plan.items[0].requiresAdmin == false)
         #expect(plan.items.filter(\.requiresAdmin).count == 1)
         #expect(plan.items.allSatisfy { $0.action == .trash })
+    }
+
+    @Test("Un'app non scrivibile (es. installata da un pacchetto come root) richiede la password")
+    func readOnlyAppNeedsAdmin() throws {
+        let (sandbox, app, _) = try finderFixture()
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: app.url.path(percentEncoded: false))
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: app.url.path(percentEncoded: false)) }
+
+        let plan = try UninstallPlanner(safetyGuard: sandbox.safetyGuard).plan(for: app, leftovers: [])
+        #expect(plan.items.first?.requiresAdmin == true)
     }
 
     @Test("Rifiuta di pianificare la rimozione di un'app Apple")

@@ -28,9 +28,7 @@ public struct UninstallPlanner: Sendable {
         }
         var items: [ExecutionItem] = []
         if includeApp {
-            let parent = app.url.deletingLastPathComponent().path(percentEncoded: false)
-            let needsAdmin = !FileManager.default.isWritableFile(atPath: parent)
-                || !FileManager.default.isDeletableFile(atPath: app.url.path(percentEncoded: false))
+            let needsAdmin = Self.needsAdminToMove(app.url)
             items.append(ExecutionItem(
                 source: app.url, action: .trash, sizeInBytes: app.sizeInBytes, risk: .high,
                 reason: "Applicazione", requiresAdmin: needsAdmin
@@ -49,6 +47,18 @@ public struct UninstallPlanner: Sendable {
         let items = groups.flatMap(\.items).filter { safetyGuard.isAllowed($0.url) }.map(Self.item)
         let title = groups.count == 1 ? "Residui di \(groups[0].bundleIdentifier)" : "Residui di \(groups.count) app rimosse"
         return ExecutionPlan(module: .orphans, title: title, detail: "\(items.count) elementi", items: items)
+    }
+
+    /// Spostare una cartella (anche nel Cestino) richiede di poter scrivere sia nella cartella che la contiene
+    /// sia nella cartella stessa (per aggiornare ".."). Le app installate con un pacchetto spesso sono di root:
+    /// /Applications è scrivibile ma il bundle no, e senza password lo spostamento fallisce.
+    static func needsAdminToMove(_ url: URL) -> Bool {
+        let fm = FileManager.default
+        let path = url.path(percentEncoded: false)
+        let parent = url.deletingLastPathComponent().path(percentEncoded: false)
+        if !fm.isWritableFile(atPath: parent) || !fm.isDeletableFile(atPath: path) { return true }
+        if FileSystem.isDirectory(url), !fm.isWritableFile(atPath: path) { return true }
+        return false
     }
 
     static func item(_ leftover: Leftover) -> ExecutionItem {
