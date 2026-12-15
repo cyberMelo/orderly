@@ -64,7 +64,7 @@ scripts/                     build, test, certificato
 
 - `SafetyGuard` blocca sempre `/`, `/System`, `/usr`, `/bin`, `/sbin`, `/private`, `/Library` e le sue cartelle principali, `/Applications`, la home e le sue cartelle principali, Portachiavi, `.ssh`, i dati di Orderly e le app Apple.
 - Solo `SafetyLayer` sposta, rinomina o cestina file. Non sovrascrive mai: in caso di conflitto usa `nome (1).ext`.
-- I file di sistema (es. in `/Library`) richiedono la password: finiscono nella quarantena `~/Library/Application Support/Orderly/Quarantine/<operazione>` e si ripristinano dalla Cronologia.
+- I file di sistema (es. in `/Library`) richiedono la password: finiscono nella quarantena `~/Library/Application Support/Orderly/Quarantine/<operazione>` e si ripristinano dalla Cronologia, dove si può anche svuotare la quarantena (eliminazione definitiva, con password).
 - Ogni operazione è registrata in `~/Library/Application Support/Orderly/history.sqlite`.
 
 ## Fasi

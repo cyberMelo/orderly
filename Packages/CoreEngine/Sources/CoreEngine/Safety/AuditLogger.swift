@@ -54,6 +54,10 @@ public actor AuditLogger {
             );
             CREATE INDEX IF NOT EXISTS entries_batch ON entries(batch_id);
             """)
+        // Migrazione: colonna aggiunta dopo la prima versione.
+        if !Self.hasColumn(handle, table: "entries", column: "purged") {
+            try Self.exec(handle, "ALTER TABLE entries ADD COLUMN purged INTEGER NOT NULL DEFAULT 0;")
+        }
         self.db = handle
     }
 
@@ -98,6 +102,14 @@ public actor AuditLogger {
         try run("UPDATE batches SET status = ? WHERE id = ?", [.text(status.rawValue), .text(batchID.uuidString)])
     }
 
+    /// Segna come eliminati definitivamente gli elementi in quarantena di un batch.
+    public func markQuarantinePurged(batchID: UUID) throws {
+        try run(
+            "UPDATE entries SET purged = 1 WHERE batch_id = ? AND operation = 'quarantine' AND outcome = 'succeeded' AND restored = 0",
+            [.text(batchID.uuidString)]
+        )
+    }
+
     public func markRestored(entryID: Int64) throws {
         try run("UPDATE entries SET restored = 1 WHERE id = ?", [.int(entryID)])
     }
@@ -108,7 +120,11 @@ public actor AuditLogger {
         try query(
             """
             SELECT b.id, b.created_at, b.module, b.title, b.detail, b.status,
-                   COUNT(e.id), COALESCE(SUM(CASE WHEN e.outcome = 'succeeded' THEN e.bytes ELSE 0 END), 0)
+                   COUNT(e.id), COALESCE(SUM(CASE WHEN e.outcome = 'succeeded' THEN e.bytes ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN e.operation = 'quarantine' AND e.outcome = 'succeeded'
+                                     AND e.restored = 0 AND e.purged = 0 THEN e.bytes ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN e.operation = 'quarantine' AND e.outcome = 'succeeded'
+                                     AND e.restored = 0 AND e.purged = 0 THEN 1 ELSE 0 END), 0)
             FROM batches b LEFT JOIN entries e ON e.batch_id = b.id
             GROUP BY b.id ORDER BY b.created_at DESC LIMIT ?
             """,
@@ -122,7 +138,9 @@ public actor AuditLogger {
                 detail: row.text(4) ?? "",
                 status: BatchStatus(rawValue: row.text(5) ?? "") ?? .failed,
                 itemCount: Int(row.int(6)),
-                totalBytes: row.int(7)
+                totalBytes: row.int(7),
+                quarantinedBytes: row.int(8),
+                quarantinedCount: Int(row.int(9))
             )
         }
     }
@@ -134,7 +152,7 @@ public actor AuditLogger {
     public func entries(batchID: UUID) throws -> [AuditEntry] {
         try query(
             """
-            SELECT id, batch_id, operation, source, destination, bytes, requires_admin, outcome, error, restored
+            SELECT id, batch_id, operation, source, destination, bytes, requires_admin, outcome, error, restored, purged
             FROM entries WHERE batch_id = ? ORDER BY id ASC
             """,
             [.text(batchID.uuidString)]
@@ -149,7 +167,8 @@ public actor AuditLogger {
                 requiresAdmin: row.int(6) != 0,
                 outcome: EntryOutcome(rawValue: row.text(7) ?? "") ?? .failed,
                 errorMessage: row.text(8),
-                restored: row.int(9) != 0
+                restored: row.int(9) != 0,
+                purged: row.int(10) != 0
             )
         }
     }
@@ -171,6 +190,16 @@ public actor AuditLogger {
         }
         func int(_ i: Int32) -> Int64 { sqlite3_column_int64(statement, i) }
         func real(_ i: Int32) -> Double { sqlite3_column_double(statement, i) }
+    }
+
+    private static func hasColumn(_ db: OpaquePointer, table: String, column: String) -> Bool {
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "PRAGMA table_info(\(table))", -1, &statement, nil) == SQLITE_OK, let statement else { return false }
+        defer { sqlite3_finalize(statement) }
+        while sqlite3_step(statement) == SQLITE_ROW {
+            if let name = sqlite3_column_text(statement, 1), String(cString: name) == column { return true }
+        }
+        return false
     }
 
     private static func exec(_ db: OpaquePointer, _ sql: String) throws {

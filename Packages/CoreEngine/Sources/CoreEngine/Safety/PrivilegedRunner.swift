@@ -5,6 +5,8 @@ public enum PrivilegedCommand: Sendable, Equatable {
     case makeDirectory(URL)
     /// Sposta senza mai sovrascrivere (`mv -n`).
     case move(from: URL, to: URL)
+    /// Elimina definitivamente una cartella. Il SafetyLayer la usa solo dentro la quarantena di Orderly.
+    case removeTree(URL)
 }
 
 public enum PrivilegedError: Error, Equatable, Sendable, LocalizedError {
@@ -69,6 +71,8 @@ public struct PrivilegedRunner: PrivilegedExecuting {
                 let destination = try quotedPath(to)
                 // `test ! -e` + `mv -n`: se la destinazione esiste ci si ferma con errore.
                 lines.append("/bin/test ! -e \(destination) && /bin/mv -n -- \(source) \(destination)")
+            case .removeTree(let url):
+                lines.append("/bin/rm -rf -- \(try quotedPath(url))")
             }
         }
         return lines.joined(separator: " && ")

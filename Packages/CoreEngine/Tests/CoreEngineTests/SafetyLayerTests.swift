@@ -164,6 +164,32 @@ struct SafetyLayerTests {
         #expect(try sandbox.read(first) == "a")
     }
 
+    @Test("Svuotare la quarantena elimina solo quella cartella e rende gli elementi non ripristinabili")
+    func purgeQuarantine() async throws {
+        let sandbox = try Sandbox()
+        let (layer, audit) = try sandbox.makeLayer()
+        let leftover = try sandbox.file("SystemLike/LaunchDaemons/com.example.plist", contents: "x")
+        let keep = try sandbox.file("Downloads/tieni.txt")
+        let plan = ExecutionPlan(module: .uninstaller, title: "Quarantena", items: [
+            ExecutionItem(source: leftover, action: .trash, sizeInBytes: 10, reason: "Residuo", requiresAdmin: true),
+        ])
+        _ = try await layer.execute(plan)
+        #expect(try await audit.batch(id: plan.id)?.quarantinedCount == 1)
+        #expect(try await audit.batch(id: plan.id)?.quarantinedBytes == 10)
+
+        let freed = try await layer.purgeQuarantine(batchID: plan.id)
+        #expect(freed == 10)
+        #expect(!FileSystem.itemExists(at: sandbox.root.appending(path: "quarantine/\(plan.id.uuidString)")))
+        #expect(FileSystem.itemExists(at: sandbox.root.appending(path: "quarantine")))
+        #expect(FileSystem.itemExists(at: keep))
+        #expect(try await audit.batch(id: plan.id)?.quarantinedCount == 0)
+
+        let undo = try await layer.undo(batchID: plan.id)
+        #expect(undo.restored == 0)
+        #expect(undo.failures.first?.contains("quarantena") == true)
+        #expect(!FileSystem.itemExists(at: leftover))
+    }
+
     @Test("Una rinomina con / viene rifiutata")
     func rejectsBadNames() async throws {
         let sandbox = try Sandbox()

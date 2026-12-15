@@ -201,7 +201,13 @@ public struct LeftoverFinder: Sendable {
         var associated: [String] = []
         if let list = plist["AssociatedBundleIdentifiers"] as? [String] { associated = list }
         if let single = plist["AssociatedBundleIdentifiers"] as? String { associated = [single] }
-        if associated.contains(where: { $0.lowercased() == bundleID }) { return true }
+        if !associated.isEmpty {
+            // Un servizio dichiarato da più app è condiviso: lo si propone solo se appartiene
+            // esclusivamente a questa app (o a suoi componenti), mai se lo usano anche altre.
+            let ids = associated.map { $0.lowercased() }
+            guard ids.contains(bundleID) else { return false }
+            return ids.allSatisfy { $0 == bundleID || $0.hasPrefix(bundleID + ".") }
+        }
         return programs(inLaunchPlist: url, plist: plist).contains { program in
             SafetyGuard.path(SafetyGuard.canonicalPath(URL(filePath: program)), isInside: appPath)
         }

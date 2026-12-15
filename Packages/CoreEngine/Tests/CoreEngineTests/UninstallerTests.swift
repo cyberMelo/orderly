@@ -149,6 +149,12 @@ struct UninstallerTests {
             "Program": otherHelper.path(percentEncoded: false), "AssociatedBundleIdentifiers": ["com.vendor.other"],
         ], format: .xml, options: 0).write(to: system.appending(path: "LaunchDaemons/com.vendor.Other.plist"))
 
+        // Un servizio condiviso con un'altra app non va proposto.
+        try PropertyListSerialization.data(fromPropertyList: [
+            "Program": "/Library/PrivilegedHelperTools/com.vendor.Shared",
+            "AssociatedBundleIdentifiers": ["com.spotify.client", "com.vendor.other"],
+        ], format: .xml, options: 0).write(to: system.appending(path: "LaunchDaemons/com.vendor.Shared.plist"))
+
         let found = await LeftoverFinder(locations: locations).leftovers(for: app, installed: [app])
         #expect(Set(found.map(\.url.lastPathComponent)) == ["com.vendor.Helper.plist", "com.vendor.Helper"])
         #expect(found.allSatisfy { $0.requiresAdmin && $0.match == .launchTarget })

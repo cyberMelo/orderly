@@ -26,6 +26,12 @@ struct PrivilegedRunnerTests {
         #expect(script == "/bin/mkdir -p -- '/tmp/q' && /bin/test ! -e '/tmp/q/1-Foo' && /bin/mv -n -- '/Library/Application Support/Foo \"bar\"' '/tmp/q/1-Foo'")
     }
 
+    @Test("Eliminazione con rm -rf solo su percorsi quotati")
+    func rendersRemoveTree() throws {
+        let script = try PrivilegedRunner.renderShellScript([.removeTree(URL(filePath: "/tmp/q/it's"))])
+        #expect(script == "/bin/rm -rf -- '/tmp/q/it'\\''s'")
+    }
+
     @Test("Escape corretto per AppleScript")
     func escapesAppleScript() {
         let script = PrivilegedRunner.renderAppleScript(shellScript: #"echo "a\b""#, prompt: "ok")

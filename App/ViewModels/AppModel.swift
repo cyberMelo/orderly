@@ -92,6 +92,20 @@ final class AppModel {
         }
     }
 
+    /// Elimina definitivamente gli elementi che un batch ha messo in quarantena.
+    func purgeQuarantine(_ batch: AuditBatch) async {
+        guard let safetyLayer else { return }
+        do {
+            let freed = try await safetyLayer.purgeQuarantine(batchID: batch.id)
+            toast = "Quarantena svuotata: liberati \(ByteCountFormatter.string(fromByteCount: freed, countStyle: .file))"
+        } catch PrivilegedError.cancelledByUser {
+            toast = nil
+        } catch {
+            lastError = error.localizedDescription
+        }
+        await loadHistory()
+    }
+
     func undo(_ batch: AuditBatch) async {
         guard let safetyLayer else { return }
         do {

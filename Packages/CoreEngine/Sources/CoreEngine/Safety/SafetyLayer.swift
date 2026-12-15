@@ -216,6 +216,28 @@ public actor SafetyLayer {
         !name.isEmpty && name != "." && name != ".." && !name.contains("/") && !name.contains("\0")
     }
 
+    // MARK: - Quarantena
+
+    /// Elimina definitivamente ciò che un batch ha messo in quarantena (serve la password: i file sono di root).
+    /// Dopo, quegli elementi non sono più ripristinabili.
+    public func purgeQuarantine(batchID: UUID) async throws -> Int64 {
+        guard let batch = try await audit.batch(id: batchID) else { throw SafetyLayerError.batchNotFound(batchID) }
+        let folder = quarantineRoot.appending(path: batchID.uuidString, directoryHint: .isDirectory)
+        // Difesa in profondità: si elimina solo una cartella <UUID> direttamente dentro la quarantena.
+        guard SafetyGuard.canonicalPath(folder.deletingLastPathComponent()) == SafetyGuard.canonicalPath(quarantineRoot),
+              UUID(uuidString: folder.lastPathComponent) == batchID
+        else { throw PrivilegedError.invalidPath(folder.path(percentEncoded: false)) }
+        if FileSystem.itemExists(at: folder) {
+            try await privileged.run([.removeTree(folder)], prompt: "Orderly deve eliminare definitivamente \(batch.quarantinedCount) elementi dalla quarantena.")
+            guard !FileSystem.itemExists(at: folder) else {
+                throw PrivilegedError.failed("La cartella di quarantena esiste ancora.")
+            }
+        }
+        try await audit.markQuarantinePurged(batchID: batchID)
+        Log.safety.info("Quarantena del batch \(batchID.uuidString, privacy: .public) svuotata")
+        return batch.quarantinedBytes
+    }
+
     // MARK: - Annullamento
 
     /// Riporta indietro tutto ciò che si può: spostamenti, rinomine, elementi nel Cestino o in quarantena.
@@ -223,13 +245,17 @@ public actor SafetyLayer {
         guard try await audit.batch(id: batchID) != nil else { throw SafetyLayerError.batchNotFound(batchID) }
         let entries = try await audit.entries(batchID: batchID)
             .filter { $0.outcome == .succeeded && !$0.restored }
+        var failures: [String] = []
+        for entry in entries where entry.purged {
+            failures.append("\(URL(filePath: entry.source).lastPathComponent): eliminato definitivamente dalla quarantena.")
+        }
+        let restorable = entries.filter { !$0.purged }
             .reversed()
 
         var restored = 0
-        var failures: [String] = []
         var adminRestores: [(AuditEntry, URL, URL)] = []
 
-        for entry in entries {
+        for entry in restorable {
             let original = URL(filePath: entry.source)
             guard entry.operation != .deletePermanently else {
                 failures.append("\(original.lastPathComponent): eliminato definitivamente, non ripristinabile.")

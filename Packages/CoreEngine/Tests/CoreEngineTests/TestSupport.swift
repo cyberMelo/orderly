@@ -80,6 +80,8 @@ struct FakePrivileged: PrivilegedExecuting {
             case .move(let from, let to):
                 guard !FileSystem.itemExists(at: to) else { throw PrivilegedError.failed("destinazione esistente") }
                 try FileManager.default.moveItem(at: from, to: to)
+            case .removeTree(let url):
+                try FileManager.default.removeItem(at: url)
             }
         }
         if let failure { throw failure }

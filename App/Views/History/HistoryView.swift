@@ -28,6 +28,7 @@ private struct HistoryRow: View {
     let batch: AuditBatch
     @Environment(AppModel.self) private var model
     @State private var working = false
+    @State private var confirmPurge = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -45,6 +46,14 @@ private struct HistoryRow: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
+            if batch.quarantinedCount > 0 {
+                Button("Svuota quarantena (\(ByteCountFormatter.string(fromByteCount: batch.quarantinedBytes, countStyle: .file)))") {
+                    confirmPurge = true
+                }
+                .buttonStyle(.glass)
+                .disabled(working)
+                .help("Elimina definitivamente i file di sistema che questa operazione ha messo da parte")
+            }
             switch batch.status {
             case .undone:
                 Label("Ripristinato", systemImage: "checkmark.circle.fill")
@@ -67,6 +76,21 @@ private struct HistoryRow: View {
             }
         }
         .padding(.vertical, 6)
+        .confirmationDialog(
+            "Eliminare definitivamente \(batch.quarantinedCount) elementi dalla quarantena?",
+            isPresented: $confirmPurge
+        ) {
+            Button("Elimina definitivamente", role: .destructive) {
+                working = true
+                Task {
+                    await model.purgeQuarantine(batch)
+                    working = false
+                }
+            }
+            Button("Annulla", role: .cancel) {}
+        } message: {
+            Text("Dopo non potrai più ripristinarli dalla Cronologia. macOS ti chiederà la password.")
+        }
     }
 
     private var color: Color {

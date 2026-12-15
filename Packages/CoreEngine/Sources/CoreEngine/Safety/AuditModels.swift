@@ -36,6 +36,8 @@ public struct AuditEntry: Sendable, Identifiable, Equatable {
     public let outcome: EntryOutcome
     public let errorMessage: String?
     public let restored: Bool
+    /// Eliminato definitivamente svuotando la quarantena.
+    public let purged: Bool
 }
 
 /// Un gruppo di operazioni confermate insieme dall'utente.
@@ -48,4 +50,7 @@ public struct AuditBatch: Sendable, Identifiable, Equatable {
     public let status: BatchStatus
     public let itemCount: Int
     public let totalBytes: Int64
+    /// Elementi ancora nella quarantena di Orderly (non ripristinati né eliminati).
+    public let quarantinedBytes: Int64
+    public let quarantinedCount: Int
 }
