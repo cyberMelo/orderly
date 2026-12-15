@@ -45,7 +45,8 @@ final class UninstallerModel {
     }
 
     var selectionNeedsPassword: Bool {
-        leftovers.contains { selectedLeftovers.contains($0.id) && $0.requiresAdmin }
+        if let app = selectedApp, UninstallPlanner.needsAdminToMove(app.url) { return true }
+        return leftovers.contains { selectedLeftovers.contains($0.id) && $0.requiresAdmin }
     }
 
     var selectedOrphanBytes: Int64 {

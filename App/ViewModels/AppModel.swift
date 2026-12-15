@@ -71,7 +71,9 @@ final class AppModel {
             let result = try await safetyLayer.execute(plan)
             let freed = ByteCountFormatter.string(fromByteCount: result.bytesProcessed, countStyle: .file)
             if result.failures.isEmpty && result.skipped == 0 {
-                toast = "Fatto: \(result.succeeded) elementi nel Cestino (\(freed))"
+                toast = plan.requiresAdmin
+                    ? "Fatto: \(result.succeeded) elementi tolti (\(freed)), quelli di sistema sono in quarantena"
+                    : "Fatto: \(result.succeeded) elementi nel Cestino (\(freed))"
             } else {
                 toast = nil
                 let lines = result.failures.prefix(6).map { "• \($0.source.lastPathComponent): \($0.message)" }

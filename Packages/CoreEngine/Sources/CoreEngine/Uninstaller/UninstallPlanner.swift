@@ -52,7 +52,7 @@ public struct UninstallPlanner: Sendable {
     /// Spostare una cartella (anche nel Cestino) richiede di poter scrivere sia nella cartella che la contiene
     /// sia nella cartella stessa (per aggiornare ".."). Le app installate con un pacchetto spesso sono di root:
     /// /Applications è scrivibile ma il bundle no, e senza password lo spostamento fallisce.
-    static func needsAdminToMove(_ url: URL) -> Bool {
+    public static func needsAdminToMove(_ url: URL) -> Bool {
         let fm = FileManager.default
         let path = url.path(percentEncoded: false)
         let parent = url.deletingLastPathComponent().path(percentEncoded: false)
