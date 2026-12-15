@@ -68,8 +68,7 @@ private struct Sidebar: View {
                 row(.uninstaller)
             }
             Section("Sicurezza") {
-                row(.history)
-                    .badge(model.history.count)
+                row(.history, badge: model.history.count)
             }
         }
         .listStyle(.sidebar)
@@ -87,8 +86,12 @@ private struct Sidebar: View {
         .safeAreaInset(edge: .bottom) { SidebarFooter() }
     }
 
-    private func row(_ section: SidebarSection) -> some View {
+    /// Il `.tag` deve essere l'ultimo modificatore della riga: se un `.badge`
+    /// viene applicato dopo, la List della sidebar non riconosce più la riga
+    /// come selezionabile.
+    private func row(_ section: SidebarSection, badge: Int = 0) -> some View {
         Label(section.title, systemImage: section.systemImage)
+            .badge(badge)
             .tag(section)
     }
 }
