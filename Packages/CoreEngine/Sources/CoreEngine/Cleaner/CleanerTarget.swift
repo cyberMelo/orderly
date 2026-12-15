@@ -106,9 +106,16 @@ extension CleanerTarget {
             ),
             CleanerTarget(
                 id: "old-installers", title: "Vecchi installer",
-                note: "File .dmg, .pkg e .iso in Download e Scrivania più vecchi di \(settings.installerAgeDays) giorni: l'app è già installata.",
+                note: "File .dmg e .pkg in Download e Scrivania più vecchi di \(settings.installerAgeDays) giorni: di solito l'app è già installata.",
                 category: .safe,
-                source: .files(in: [h("Downloads"), h("Desktop")], extensions: ["dmg", "pkg", "iso", "mpkg"], olderThanDays: settings.installerAgeDays)
+                source: .files(in: [h("Downloads"), h("Desktop")], extensions: ["dmg", "pkg", "mpkg"], olderThanDays: settings.installerAgeDays)
+            ),
+            CleanerTarget(
+                id: "disk-images", title: "Immagini disco",
+                note: "File .iso e .img in Download e Scrivania: spesso sono sistemi operativi da conservare. Scegli tu.",
+                category: .moderate,
+                source: .files(in: [h("Downloads"), h("Desktop")], extensions: ["iso", "img"], olderThanDays: settings.installerAgeDays),
+                manualOnly: true
             ),
             CleanerTarget(
                 id: "mail-downloads", title: "Allegati aperti da Mail",

@@ -73,7 +73,10 @@ struct CleanerTests {
 
         let results = await scanner(sandbox).scan(CleanerTarget.defaults(home: sandbox.home))
         let names = Set(result(results, "old-installers")?.items.map(\.url.lastPathComponent) ?? [])
-        #expect(names == ["Vecchio.dmg", "Setup.iso"])
+        #expect(names == ["Vecchio.dmg"])
+        // Le immagini .iso stanno in una voce a parte, mai preselezionata.
+        #expect(result(results, "disk-images")?.items.map(\.url.lastPathComponent) == ["Setup.iso"])
+        #expect(!CleanerPlanner.recommended(results).contains("disk-images"))
     }
 
     @Test("Soglia d'età globale e percorsi protetti")
