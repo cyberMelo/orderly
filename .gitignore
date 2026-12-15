@@ -8,3 +8,5 @@ xcuserdata/
 DerivedData/
 *.p12
 *.pem
+# Generato da XcodeGen (vedi project.yml)
+App/Resources/Info.plist

@@ -76,7 +76,7 @@ public struct SafetyGuard: Sendable {
         func inHome(_ relative: String) -> String {
             relative.isEmpty ? home : (home as NSString).appendingPathComponent(relative)
         }
-        self.rootPaths = Self.protectedSystemRoots.union(Self.protectedHomeRoots.map(inHome))
+        self.rootPaths = Set((Self.protectedSystemRoots.union(Self.protectedHomeRoots.map(inHome))).map(Self.comparisonKey))
         self.subtreePaths = Self.protectedSystemSubtrees + Self.protectedHomeSubtrees.map(inHome)
         self.userProtectedPaths = userProtectedPaths.map(Self.canonicalPath)
         self.orderlyDataPath = Self.canonicalPath(OrderlyPaths.supportDirectory(home: homeDirectory))
@@ -91,17 +91,17 @@ public struct SafetyGuard: Sendable {
         }
         let path = Self.canonicalPath(url)
 
-        if rootPaths.contains(path) { throw .protectedLocation(path) }
-        for area in subtreePaths where Self.path(path, isInside: area) {
+        if rootPaths.contains(Self.comparisonKey(path)) { throw .protectedLocation(path) }
+        for area in subtreePaths where Self.path(path, isAtOrInside: area) {
             throw .insideProtectedArea(path: path, area: area)
         }
         if Self.isApplicationBundle(path), Self.path(path, isInside: "/System") {
             throw .systemApplication(path)
         }
-        for protected in userProtectedPaths where path == protected || Self.path(path, isInside: protected) {
+        for protected in userProtectedPaths where Self.path(path, isAtOrInside: protected) {
             throw .userProtected(path)
         }
-        if path == orderlyDataPath || Self.path(path, isInside: orderlyDataPath) {
+        if Self.path(path, isAtOrInside: orderlyDataPath) {
             throw .orderlyData(path)
         }
     }
@@ -158,9 +158,20 @@ public struct SafetyGuard: Sendable {
         }
     }
 
+    /// APFS di norma non distingue maiuscole e minuscole: `~/library` è `~/Library`.
+    /// I confronti ignorano quindi la differenza; su un volume che le distingue si blocca al più qualcosa in più.
+    private static func comparisonKey(_ path: String) -> String {
+        path.lowercased()
+    }
+
     static func path(_ path: String, isInside area: String) -> Bool {
         if area == "/" { return path != "/" }
-        return path.hasPrefix(area + "/")
+        return comparisonKey(path).hasPrefix(comparisonKey(area) + "/")
+    }
+
+    /// `true` per l'area stessa e per tutto ciò che contiene.
+    static func path(_ path: String, isAtOrInside area: String) -> Bool {
+        comparisonKey(path) == comparisonKey(area) || Self.path(path, isInside: area)
     }
 
     private static func isApplicationBundle(_ path: String) -> Bool {

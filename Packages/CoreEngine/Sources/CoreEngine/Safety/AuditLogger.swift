@@ -57,7 +57,7 @@ public actor AuditLogger {
         self.db = handle
     }
 
-    deinit {
+    isolated deinit {
         sqlite3_close(db)
     }
 

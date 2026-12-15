@@ -43,6 +43,29 @@ struct SafetyGuardTests {
         #expect(!SafetyGuard().isAllowed(URL(filePath: "/Users/../System/Library")))
     }
 
+    @Test("Le aree protette sono protette anche in sé, non solo nel contenuto")
+    func rejectsProtectedAreasThemselves() throws {
+        let sandbox = try Sandbox()
+        for relative in [".ssh", ".gnupg", "Library/Keychains", "Library/Mail", "Library/Messages", "Library/Photos"] {
+            #expect(!sandbox.safetyGuard.isAllowed(sandbox.home.appending(path: relative)), "\(relative) dovrebbe essere protetto")
+        }
+        #expect(!SafetyGuard().isAllowed(URL(filePath: "/Library/Keychains")))
+        #expect(!SafetyGuard().isAllowed(URL(filePath: "/private/var/db")))
+    }
+
+    @Test("Non si aggira cambiando maiuscole e minuscole")
+    func ignoresCase() throws {
+        let sandbox = try Sandbox()
+        for relative in ["downloads", "LIBRARY", "library/caches", ".SSH", "library/keychains/login.keychain-db"] {
+            #expect(!sandbox.safetyGuard.isAllowed(sandbox.home.appending(path: relative)), "\(relative) dovrebbe essere protetto")
+        }
+        #expect(!SafetyGuard().isAllowed(URL(filePath: "/SYSTEM")))
+        #expect(!SafetyGuard().isAllowed(URL(filePath: "/library")))
+        let guardian = SafetyGuard(homeDirectory: sandbox.home, userProtectedPaths: [sandbox.home.appending(path: "Documents/Importante")])
+        #expect(!guardian.isAllowed(sandbox.home.appending(path: "Documents/importante")))
+        #expect(!guardian.isAllowed(sandbox.home.appending(path: "Library/Application Support/orderly")))
+    }
+
     @Test("Blocca le app Apple e quelle in /System")
     func rejectsAppleApps() {
         let guardian = SafetyGuard()
