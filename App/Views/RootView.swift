@@ -1,0 +1,112 @@
+import AppKit
+import Combine
+import CoreEngine
+import SwiftUI
+
+struct RootView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        NavigationSplitView {
+            Sidebar(selection: $model.selection)
+                .navigationSplitViewColumnWidth(min: 220, ideal: 236, max: 260)
+        } detail: {
+            let section = model.selection ?? .overview
+            ZStack(alignment: .top) {
+                AmbientGlow(color: section.accent)
+                VStack(spacing: 0) {
+                    if model.fullDiskAccess == .denied {
+                        FullDiskAccessBanner()
+                            .padding([.horizontal, .top], 20)
+                    }
+                    detail(for: section)
+                }
+            }
+            .navigationTitle(section.title)
+        }
+        .overlay(alignment: .bottomTrailing) { ToastOverlay() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.refreshFullDiskAccess()
+        }
+    }
+
+    @ViewBuilder
+    private func detail(for section: SidebarSection) -> some View {
+        switch section {
+        case .overview: DashboardView()
+        case .organizer: ComingSoonView(section: section, phase: 4)
+        case .cleaner: ComingSoonView(section: section, phase: 3)
+        case .uninstaller: ComingSoonView(section: section, phase: 2)
+        case .history: HistoryView()
+        }
+    }
+}
+
+private struct Sidebar: View {
+    @Binding var selection: SidebarSection?
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        List(selection: $selection) {
+            Section("Generale") { row(.overview) }
+            Section("Strumenti") {
+                row(.organizer)
+                row(.cleaner)
+                row(.uninstaller)
+            }
+            Section("Sicurezza") {
+                row(.history)
+                    .badge(model.history.count)
+            }
+        }
+        .listStyle(.sidebar)
+        .safeAreaInset(edge: .top) {
+            HStack(spacing: 10) {
+                Image(systemName: "square.stack.3d.up.fill")
+                    .font(.title2)
+                    .foregroundStyle(OrderlyTheme.blue.gradient)
+                Text("Orderly").font(.title3.bold())
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+        .safeAreaInset(edge: .bottom) { SidebarFooter() }
+    }
+
+    private func row(_ section: SidebarSection) -> some View {
+        Label(section.title, systemImage: section.systemImage)
+            .tag(section)
+    }
+}
+
+private struct SidebarFooter: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(model.fullDiskAccess == .granted ? OrderlyTheme.green : OrderlyTheme.amber)
+                    .frame(width: 8, height: 8)
+                Text(model.fullDiskAccess == .granted ? "Accesso Disco Attivo" : "Accesso Disco Limitato")
+                    .font(.callout.weight(.medium))
+            }
+            Text("Tutto passa dal Cestino")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text("Versione \(Bundle.main.shortVersion) · Apple Silicon")
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.tertiary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+    }
+}
+
+extension Bundle {
+    var shortVersion: String {
+        object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–"
+    }
+}
