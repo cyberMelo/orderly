@@ -130,6 +130,7 @@ private struct TargetRow: View {
                 Toggle("", isOn: Binding(get: { model.selected.contains(result.id) }, set: { _ in model.toggle(result.id) }))
                     .labelsHidden()
                     .toggleStyle(.checkbox)
+                    .accessibilityLabel(result.target.title)
                     .disabled(result.items.isEmpty)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(result.target.title).font(.headline)
@@ -158,12 +159,25 @@ private struct TargetRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(result.items.prefix(200)) { item in
                         HStack(spacing: 8) {
+                            // La spunta del file vale solo se la voce è selezionata; spuntare un file seleziona la voce.
                             Toggle("", isOn: Binding(
-                                get: { !model.excludedItems.contains(item.url) },
-                                set: { on in if on { model.excludedItems.remove(item.url) } else { model.excludedItems.insert(item.url) } }
+                                get: { model.selected.contains(result.id) && !model.excludedItems.contains(item.url) },
+                                set: { on in
+                                    if on {
+                                        model.excludedItems.remove(item.url)
+                                        if !model.selected.contains(result.id) {
+                                            model.selected.insert(result.id)
+                                            // Selezionando la voce da un file, gli altri file restano esclusi.
+                                            for other in result.items where other.url != item.url { model.excludedItems.insert(other.url) }
+                                        }
+                                    } else {
+                                        model.excludedItems.insert(item.url)
+                                    }
+                                }
                             ))
                             .labelsHidden()
                             .toggleStyle(.checkbox)
+                            .accessibilityLabel(item.url.lastPathComponent)
                             Text(item.url.lastPathComponent)
                                 .font(.system(.caption, design: .monospaced))
                                 .lineLimit(1)

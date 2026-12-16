@@ -1,3 +1,4 @@
+import AppKit
 import CoreEngine
 import SwiftUI
 
@@ -19,7 +20,14 @@ struct RuleEditorSheet: View {
             Form {
                 Section {
                     TextField("Nome", text: $rule.name)
-                    TextField("Cartelle controllate", text: $foldersText, prompt: Text("~/Downloads, ~/Desktop"))
+                    HStack {
+                        TextField("Cartelle controllate", text: $foldersText, prompt: Text("~/Downloads, ~/Desktop"))
+                        Button("Aggiungi…") {
+                            if let path = FolderPicker.choose() {
+                                foldersText = (folders + [path]).joined(separator: ", ")
+                            }
+                        }
+                    }
                     Text("Solo i file al primo livello di queste cartelle, separate da virgola.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -72,6 +80,12 @@ struct RuleEditorSheet: View {
             }
             .formStyle(.grouped)
 
+            if let warning, problem == nil {
+                Label(warning, systemImage: "info.circle")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 16)
+            }
             HStack {
                 if let problem {
                     Label(problem, systemImage: "exclamationmark.triangle.fill")
@@ -95,6 +109,20 @@ struct RuleEditorSheet: View {
             .padding(16)
         }
         .frame(width: 640, height: 620)
+    }
+
+    /// Avvisi che non bloccano il salvataggio.
+    private var warning: String? {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let missing = folders.filter { path in
+            let expanded = path.hasPrefix("~/") ? home.appending(path: String(path.dropFirst(2))).path(percentEncoded: false) : path
+            return !FileSystem.isDirectory(URL(filePath: expanded))
+        }
+        if let first = missing.first { return "La cartella \(first) non esiste: la regola non troverà nulla lì." }
+        if let relative = rule.actions.first(where: { $0.type == .move && !($0.destination ?? "").hasPrefix("~") && !($0.destination ?? "").hasPrefix("/") }) {
+            return "«\(relative.destination ?? "")» è relativa: i file andranno in una sottocartella della cartella in cui si trovano. Usa ~/ per partire dalla tua home."
+        }
+        return nil
     }
 
     // Binding per indice "sicuri": dopo una rimozione SwiftUI può leggere ancora un indice che non c'è più.
@@ -124,6 +152,9 @@ struct RuleEditorSheet: View {
         if rule.conditions.isEmpty { return "Aggiungi almeno una condizione." }
         for condition in rule.conditions where condition.type == .nameRegex {
             if (try? NSRegularExpression(pattern: condition.pattern ?? "")) == nil { return "L'espressione regolare non è valida." }
+        }
+        if rule.actions.contains(where: { $0.type == .trash }) && rule.actions.count > 1 {
+            return "Con «Sposta nel Cestino» le altre azioni non servono: toglile."
         }
         for action in rule.actions {
             switch action.type {
@@ -224,6 +255,9 @@ private struct ActionEditor: View {
                 TextField("", text: Binding(get: { action.destination ?? "" }, set: { action.destination = $0 }),
                           prompt: Text("~/Documents/Fatture/{year}"))
                     .font(.system(.body, design: .monospaced))
+                Button("Scegli…") {
+                    if let path = FolderPicker.choose() { action.destination = path }
+                }
             case .rename:
                 TextField("", text: Binding(get: { action.pattern ?? "" }, set: { action.pattern = $0 }),
                           prompt: Text("{yyyy-MM-dd}_{originalName}"))
@@ -236,5 +270,20 @@ private struct ActionEditor: View {
             Button(role: .destructive, action: onDelete) { Image(systemName: "minus.circle") }
                 .buttonStyle(.borderless)
         }
+    }
+}
+
+/// Selettore di cartella che restituisce il percorso con `~` al posto della home.
+enum FolderPicker {
+    @MainActor
+    static func choose() -> String? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Scegli"
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        return OrganizerPlanner.displayPath(url)
     }
 }

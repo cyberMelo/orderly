@@ -89,6 +89,9 @@ public enum CollisionResolver {
         func occupied(_ url: URL) -> Bool { reserved.contains(key(url)) || exists(url) }
 
         for var proposal in proposals {
+            // Si riparte sempre dalla destinazione chiesta: così si può ricalcolare sui soli file scelti.
+            proposal.outcome = proposal.requested
+            proposal.renamedForCollision = false
             guard let destination = proposal.destination else {
                 result.proposals.append(proposal)
                 continue

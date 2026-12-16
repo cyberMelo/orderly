@@ -147,6 +147,9 @@ struct OrganizerTests {
         let preview = CollisionResolver.resolve([p1, p2])
         #expect(preview.proposals.map { $0.destination?.lastPathComponent } == ["a (1).pdf", "a (2).pdf"])
         #expect(preview.proposals.allSatisfy { $0.renamedForCollision })
+        // Ricalcolando sul solo secondo file, prende (1): il primo non è stato scelto.
+        let again = CollisionResolver.resolve([preview.proposals[1]])
+        #expect(again.proposals.first?.destination?.lastPathComponent == "a (1).pdf")
 
         let s1 = OrganizerProposal(file: p1.file, ruleIDs: [], ruleNames: ["r"], outcome: .move(to: target), onCollision: .skip)
         let free = sandbox.home.appending(path: "Documents/PDF/b.pdf")
@@ -340,6 +343,17 @@ struct DuplicateFinderTests {
         #expect(plan.items.map { SafetyGuard.canonicalPath($0.source) } == [SafetyGuard.canonicalPath(a)])
         #expect(plan.items.allSatisfy { $0.action == .trash })
         #expect(plan.module == .duplicates)
+    }
+
+    @Test("Copie evidenti preselezionate, copie in cartelle diverse no")
+    func obviousCopies() {
+        let a = DuplicateFile(url: URL(filePath: "/u/Downloads/foto.jpg"), sizeInBytes: 10)
+        let b = DuplicateFile(url: URL(filePath: "/u/Downloads/foto (1).jpg"), sizeInBytes: 10)
+        let c = DuplicateFile(url: URL(filePath: "/u/Downloads/altro nome.jpg"), sizeInBytes: 10)
+        let d = DuplicateFile(url: URL(filePath: "/u/Progetti/x/foto.jpg"), sizeInBytes: 10)
+        #expect(DuplicateGroup(id: "1", sizeInBytes: 10, files: [a, b]).isObviousCopy)
+        #expect(DuplicateGroup(id: "2", sizeInBytes: 10, files: [a, c]).isObviousCopy)
+        #expect(!DuplicateGroup(id: "3", sizeInBytes: 10, files: [a, d]).isObviousCopy)
     }
 
     @Test("Nomi che sembrano copie")

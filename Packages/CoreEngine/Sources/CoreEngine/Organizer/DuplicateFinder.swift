@@ -36,6 +36,16 @@ public struct DuplicateGroup: Sendable, Equatable, Identifiable {
     public var duplicates: [DuplicateFile] { Array(files.dropFirst()) }
     /// Spazio recuperabile tenendo un solo file.
     public var reclaimableBytes: Int64 { sizeInBytes * Int64(files.count - 1) }
+
+    /// Copie evidenti: ogni copia ha un nome da copia ("(1)", "copia") o sta nella stessa cartella dell'originale.
+    /// Gli altri gruppi (es. lo stesso file in due progetti) possono essere copie volute.
+    public var isObviousCopy: Bool {
+        let folder = SafetyGuard.canonicalPath(original.url.deletingLastPathComponent())
+        return duplicates.allSatisfy { file in
+            DuplicateFinder.looksLikeCopy(file.url.lastPathComponent)
+                || SafetyGuard.canonicalPath(file.url.deletingLastPathComponent()) == folder
+        }
+    }
 }
 
 /// Esito completo di una ricerca.
@@ -218,7 +228,7 @@ public struct DuplicateFinder: Sendable {
         }
     }
 
-    static func looksLikeCopy(_ name: String) -> Bool {
+    public static func looksLikeCopy(_ name: String) -> Bool {
         let base = FileClassifier.baseName(of: name).lowercased()
         if base.range(of: #" \(\d+\)$"#, options: .regularExpression) != nil { return true }
         if base.range(of: #"[ _-](copia|copy)( \d+)?$"#, options: .regularExpression) != nil { return true }

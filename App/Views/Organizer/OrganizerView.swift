@@ -46,7 +46,8 @@ struct OrganizerView: View {
             }
         }
         .sheet(item: $model.pendingDuplicatesPlan) { plan in
-            ConfirmationSheet(plan: plan, confirmTitle: "Sposta nel Cestino") {
+            ConfirmationSheet(plan: plan, confirmTitle: "Sposta nel Cestino",
+                              note: "Le copie vanno nel Cestino e sono ripristinabili dalla Cronologia. Se Scrivania e Documenti sono su iCloud, una copia cestinata sparisce anche dagli altri tuoi dispositivi.") {
                 Task { await model.confirmDuplicates(plan, using: appModel) }
             }
         }
@@ -128,10 +129,11 @@ private struct PreviewTab: View {
                 .font(.title2)
                 .foregroundStyle(OrderlyTheme.amber)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Cosa farebbe Orderly con le tue regole").font(.headline)
-                Text("Ho controllato \(model.watchedFoldersSummary) e questi file corrispondono alle regole attive. Per ognuno vedi dove si trova ora e dove andrebbe. **Non è stato ancora spostato nulla**: togli la spunta ai file che vuoi lasciare dove sono, poi premi **Ordina** in basso. I file con destinazione Cestino (per esempio «File vecchi» e «Vecchi installer») hanno il loro pulsante, Sposta nel Cestino. Potrai annullare tutto dalla Cronologia.")
+                Text("Cosa farebbero le tue regole in \(model.watchedFoldersSummary)").font(.headline)
+                Text("**Non è stato spostato nulla.** Scegli i file e premi Ordina. Puoi annullare tutto dalla Cronologia.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .help("Ho controllato \(model.watchedFoldersSummary). Per ogni file vedi dove si trova e dove andrebbe. I file con destinazione Cestino hanno il loro pulsante.")
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -158,11 +160,11 @@ private struct PreviewTab: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Selezionati").font(.caption).foregroundStyle(.secondary)
-                Text("\(model.selected.count) di \(model.preview.proposals.count) file")
+                Text("\(model.selectedFiles) di \(model.totalFiles) file")
                     .font(.title2.bold())
                     .monospacedDigit()
                     .contentTransition(.numericText())
-                    .animation(.default, value: model.selected.count)
+                    .animation(.default, value: model.selectedFiles)
             }
             if model.isScanning { ProgressView().controlSize(.small) }
             Spacer()
@@ -200,6 +202,7 @@ private struct RuleGroupSection: View {
                 Toggle("", isOn: Binding(get: { allOn }, set: { model.setSelected($0, proposals) }))
                     .labelsHidden()
                     .toggleStyle(.checkbox)
+                    .accessibilityLabel("Tutti i file di \(name)")
                 Text(name).font(.title3.bold())
                 Text("\(proposals.count) file")
                     .font(.caption.weight(.semibold))
@@ -213,7 +216,7 @@ private struct RuleGroupSection: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 if !rule.isPreselected {
-                    Text("Partono deselezionati: spunta quelli che non ti servono più. Gli altri vengono ordinati con le regole successive.")
+                    Text("Partono deselezionati: spunta quelli che non ti servono più. Un file spuntato qui viene tolto dalle altre regole; quelli non spuntati vengono ordinati.")
                         .font(.callout)
                         .foregroundStyle(OrderlyTheme.coral)
                 }
@@ -238,6 +241,7 @@ private struct ProposalRow: View {
             Toggle("", isOn: Binding(get: { model.selected.contains(proposal.id) }, set: { _ in model.toggle(proposal) }))
                 .labelsHidden()
                 .toggleStyle(.checkbox)
+                .accessibilityLabel("\(proposal.file.name), \(target)")
             Image(nsImage: NSWorkspace.shared.icon(forFile: proposal.file.url.path(percentEncoded: false)))
                 .resizable()
                 .frame(width: 28, height: 28)
@@ -318,6 +322,7 @@ private struct ProposalRow: View {
 
 private struct RulesTab: View {
     @Bindable var model: OrganizerModel
+    @State private var confirmReset = false
 
     var body: some View {
         ScrollView {
@@ -334,6 +339,15 @@ private struct RulesTab: View {
                         model.scan()
                     }
                     .buttonStyle(.glass)
+                    Menu {
+                        Button("Ripristina regole predefinite") { confirmReset = true }
+                            .disabled(!model.rulesEditable)
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .accessibilityLabel("Altre azioni")
                     Button {
                         model.newRule()
                     } label: {
@@ -349,12 +363,19 @@ private struct RulesTab: View {
             }
             .padding(24)
         }
+        .confirmationDialog("Ripristinare le regole predefinite?", isPresented: $confirmReset) {
+            Button("Ripristina", role: .destructive) { model.resetToPresets() }
+            Button("Annulla", role: .cancel) {}
+        } message: {
+            Text("Le tue regole attuali vengono sostituite. La versione precedente resta in rules.json.bak.")
+        }
     }
 }
 
 private struct RuleCard: View {
     let rule: OrganizerRule
     @Bindable var model: OrganizerModel
+    @State private var confirmDelete = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
@@ -379,6 +400,7 @@ private struct RuleCard: View {
                 Toggle("", isOn: Binding(get: { rule.enabled }, set: { model.setEnabled($0, for: rule) }))
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .accessibilityLabel("Regola \(rule.name) attiva")
                 HStack(spacing: 4) {
                     Button { model.move(rule, by: -1) } label: { Image(systemName: "chevron.up") }
                         .help("Prima")
@@ -386,6 +408,10 @@ private struct RuleCard: View {
                         .help("Dopo")
                     Button { model.editingRule = rule } label: { Image(systemName: "pencil") }
                         .help("Modifica")
+                        .accessibilityLabel("Modifica \(rule.name)")
+                    Button { confirmDelete = true } label: { Image(systemName: "trash") }
+                        .help("Elimina")
+                        .accessibilityLabel("Elimina \(rule.name)")
                 }
                 .buttonStyle(.borderless)
             }
@@ -395,7 +421,13 @@ private struct RuleCard: View {
         .orderlyCard()
         .contextMenu {
             Button("Modifica…") { model.editingRule = rule }
-            Button("Elimina regola", role: .destructive) { model.delete(rule) }
+            Button("Elimina regola…", role: .destructive) { confirmDelete = true }
+        }
+        .confirmationDialog("Eliminare la regola «\(rule.name)»?", isPresented: $confirmDelete) {
+            Button("Elimina", role: .destructive) { model.delete(rule) }
+            Button("Annulla", role: .cancel) {}
+        } message: {
+            Text("La versione precedente di rules.json resta in rules.json.bak.")
         }
     }
 }
@@ -461,7 +493,7 @@ private struct DuplicatesTab: View {
                         .disabled(model.isFindingDuplicates)
                 }
             }
-            Text("Si confrontano anche le sottocartelle. Sono identici solo i file uguali byte per byte.")
+            Text("Si confrontano anche le sottocartelle. Sono identici solo i file uguali byte per byte. Partono inclusi solo i gruppi di copie evidenti (nome con «(1)» o «copia», o stessa cartella). Lo spazio indicato può essere minore per le copie clonate da APFS.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

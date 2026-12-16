@@ -71,6 +71,10 @@ final class OrganizerModel {
         .sorted { ($0.rule?.priority ?? .max, $0.name) < ($1.rule?.priority ?? .max, $1.name) }
     }
 
+    /// File distinti (un file con due proposte alternative conta una volta).
+    var totalFiles: Int { Set(preview.proposals.map(\.file.url)).count }
+    var selectedFiles: Int { Set(selectedProposals.map(\.file.url)).count }
+
     var selectedMoveCount: Int { selectedProposals.filter { $0.outcome != .trash }.count }
     var selectedTrashCount: Int { selectedProposals.filter { $0.outcome == .trash }.count }
 
@@ -188,6 +192,13 @@ final class OrganizerModel {
         saveRules()
     }
 
+    /// Rimette le regole predefinite (la versione attuale resta in rules.json.bak).
+    func resetToPresets() {
+        guard rulesLoaded else { return }
+        ruleSet = RuleSet.presets
+        saveRules()
+    }
+
     func delete(_ rule: OrganizerRule) {
         guard rulesLoaded else { return }
         ruleSet.rules.removeAll { $0.id == rule.id }
@@ -285,7 +296,8 @@ final class OrganizerModel {
     func prepareOrganize() {
         let chosen = selectedProposals.filter { $0.outcome != .trash }
         guard !chosen.isEmpty else { return }
-        pendingPlan = OrganizerPlanner.plan(chosen)
+        // I nomi già usati si ricalcolano sui soli file scelti: niente "(1)" inutili.
+        pendingPlan = OrganizerPlanner.plan(CollisionResolver.resolve(chosen).proposals)
     }
 
     /// Cestina solo i file selezionati per il Cestino. Prima avvisa se un'altra regola li saprebbe ordinare.
@@ -365,7 +377,8 @@ final class OrganizerModel {
             groups = found.groups
             skippedCloudFiles = found.skippedCloudFiles
             keep = [:]
-            ignoredGroups = []
+            // Preselezionate solo le copie evidenti; le altre (es. stesso file in due progetti) da spuntare a mano.
+            ignoredGroups = Set(found.groups.filter { !$0.isObviousCopy }.map(\.id))
             isFindingDuplicates = false
             duplicatesSearched = true
             duplicateProgress = nil

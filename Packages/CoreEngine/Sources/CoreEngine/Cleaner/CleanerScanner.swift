@@ -58,6 +58,9 @@ public struct CleanerScanner: Sendable {
     func items(for target: CleanerTarget) -> [CleanerItem] {
         let candidates: [URL]
         var ageDays = settings.minimumAgeDays
+        // Per i file scaricati conta anche quando sono arrivati: un .dmg scaricato ieri
+        // con data di modifica vecchia non è un "vecchio installer".
+        var useArrivalDate = false
         switch target.source {
         case .contents(let folder, let excluded):
             candidates = children(of: folder).filter { url in
@@ -67,6 +70,7 @@ public struct CleanerScanner: Sendable {
         case .files(let folders, let extensions, let olderThan):
             candidates = folders.flatMap(children(of:)).filter { extensions.contains($0.pathExtension.lowercased()) }
             ageDays = max(ageDays, olderThan)
+            useArrivalDate = true
         case .paths(let urls):
             candidates = urls.filter(FileSystem.itemExists(at:))
         case .staleBuildArtifacts(let root, let olderThan):
@@ -75,7 +79,8 @@ public struct CleanerScanner: Sendable {
         return candidates.compactMap { url -> CleanerItem? in
             guard safetyGuard.isAllowed(url), !isUserProtected(url) else { return nil }
             let modified = Self.modificationDate(url)
-            if ageDays > 0, let modified, now.timeIntervalSince(modified) < Double(ageDays) * 86_400 { return nil }
+            let ageDate = useArrivalDate ? Self.arrivalDate(url) ?? modified : modified
+            if ageDays > 0, let ageDate, now.timeIntervalSince(ageDate) < Double(ageDays) * 86_400 { return nil }
             let size = FileSystem.allocatedSize(of: url)
             guard size > 0 else { return nil }
             return CleanerItem(url: url, sizeInBytes: size, lastModified: modified)
@@ -110,6 +115,12 @@ public struct CleanerScanner: Sendable {
     private func isUserProtected(_ url: URL) -> Bool {
         let path = SafetyGuard.canonicalPath(url)
         return settings.expandedProtectedPaths().contains { SafetyGuard.path(path, isAtOrInside: $0) }
+    }
+
+    /// La più recente tra data di arrivo nella cartella e data di modifica.
+    static func arrivalDate(_ url: URL) -> Date? {
+        let values = try? url.resourceValues(forKeys: [.addedToDirectoryDateKey, .contentModificationDateKey])
+        return [values?.addedToDirectoryDate, values?.contentModificationDate].compactMap { $0 }.max()
     }
 
     static func modificationDate(_ url: URL) -> Date? {

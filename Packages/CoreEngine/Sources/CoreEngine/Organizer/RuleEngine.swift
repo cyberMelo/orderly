@@ -15,6 +15,8 @@ public struct OrganizerProposal: Sendable, Identifiable, Equatable {
     public let ruleIDs: [UUID]
     public let ruleNames: [String]
     public var outcome: Outcome
+    /// Destinazione chiesta dalle regole, prima delle correzioni per i nomi già usati.
+    public let requested: Outcome
     public let onCollision: CollisionPolicy
     /// `true` se il nome è stato cambiato per non sovrascrivere un altro file.
     public var renamedForCollision: Bool
@@ -25,6 +27,7 @@ public struct OrganizerProposal: Sendable, Identifiable, Equatable {
         self.ruleIDs = ruleIDs
         self.ruleNames = ruleNames
         self.outcome = outcome
+        self.requested = outcome
         self.onCollision = onCollision
         self.renamedForCollision = renamedForCollision
     }
