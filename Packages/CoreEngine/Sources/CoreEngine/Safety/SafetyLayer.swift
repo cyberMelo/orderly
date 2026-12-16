@@ -350,7 +350,7 @@ public actor SafetyLayer {
             do {
                 try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try FileManager.default.moveItem(at: current, to: target)
-                try await audit.markRestored(entryID: entry.id)
+                try await audit.markRestored(entryID: entry.id, restoredTo: target)
                 restored += 1
                 if entry.operation == .move || entry.operation == .rename {
                     removeEmptyFolders(from: current.deletingLastPathComponent(), createdSince: batch.createdAt)
@@ -370,7 +370,7 @@ public actor SafetyLayer {
                 try await privileged.run(commands, prompt: "Orderly deve ripristinare \(adminRestores.count) elementi di sistema.")
                 for (entry, _, target) in adminRestores {
                     if FileSystem.itemExists(at: target) {
-                        try await audit.markRestored(entryID: entry.id)
+                        try await audit.markRestored(entryID: entry.id, restoredTo: target)
                         restored += 1
                     } else {
                         failures.append("\(target.lastPathComponent): ripristino non riuscito.")

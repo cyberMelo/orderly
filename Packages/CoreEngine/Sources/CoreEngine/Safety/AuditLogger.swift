@@ -110,8 +110,11 @@ public actor AuditLogger {
         )
     }
 
-    public func markRestored(entryID: Int64) throws {
-        try run("UPDATE entries SET restored = 1 WHERE id = ?", [.int(entryID)])
+    /// `restoredTo` è dove il file si trova davvero ora: può avere un numero nel nome
+    /// se il posto originale era già occupato.
+    public func markRestored(entryID: Int64, restoredTo url: URL) throws {
+        try run("UPDATE entries SET restored = 1, destination = ? WHERE id = ?",
+                [.text(url.path(percentEncoded: false)), .int(entryID)])
     }
 
     // MARK: - Lettura
@@ -161,10 +164,15 @@ public actor AuditLogger {
         ) { $0.int(0) }.first ?? 0
     }
 
-    /// Percorsi originali dei file riportati indietro dalla Cronologia:
+    /// Percorsi (originale ed effettivo) dei file riportati indietro dalla Cronologia:
     /// l'ordine automatico non deve spostarli di nuovo.
     public func restoredSources() throws -> Set<String> {
-        Set(try query("SELECT DISTINCT source FROM entries WHERE restored = 1", []) { $0.text(0) ?? "" })
+        Set(try query(
+            """
+            SELECT source FROM entries WHERE restored = 1
+            UNION SELECT destination FROM entries WHERE restored = 1 AND destination IS NOT NULL
+            """, []
+        ) { $0.text(0) ?? "" })
     }
 
     public func batch(id: UUID) throws -> AuditBatch? {

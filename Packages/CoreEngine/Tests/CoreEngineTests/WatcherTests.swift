@@ -84,6 +84,29 @@ struct WatcherTests {
         #expect(plan.items.map(\.source.lastPathComponent) == ["nuovo.zip"])
     }
 
+    @Test("Un file ripristinato non viene più spostato, neanche se torna con un altro nome", arguments: [false, true])
+    func restoredFileStaysPut(nameTaken: Bool) async throws {
+        let sandbox = try Sandbox()
+        func add(_ contents: String) throws {
+            let url = try sandbox.file("Downloads/fattura-gas.pdf", contents: contents)
+            try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-3600)],
+                                                  ofItemAtPath: url.path(percentEncoded: false))
+        }
+        try add("originale")
+        let rules = AutoOrganizer.automaticRules(RuleSet.presets)
+        let scanner = OrganizerScanner(engine: RuleEngine(home: sandbox.home), safetyGuard: sandbox.safetyGuard)
+        let (layer, audit) = try sandbox.makeLayer()
+        let plan = try #require(AutoOrganizer.plan(await scanner.preview(rules), rules: rules))
+        _ = try await layer.execute(plan)
+        if nameTaken { try add("un altro file con lo stesso nome") }
+        #expect(try await layer.undo(batchID: plan.id).restored == 1)
+
+        let excluded = Set(try await audit.restoredSources().map { SafetyGuard.canonicalPath(URL(filePath: $0)) })
+        let preview = await scanner.preview(rules)
+        #expect(preview.proposals.count == (nameTaken ? 2 : 1))
+        #expect(AutoOrganizer.plan(preview, rules: rules, excluding: excluded) == nil)
+    }
+
     @Test("Lo scanner conta i file ancora in scrittura")
     func waitingFiles() async throws {
         let sandbox = try Sandbox()

@@ -15,7 +15,7 @@ struct AuditLoggerTests {
         let failed = try await audit.record(batchID: plan.id, operation: .trash, source: URL(filePath: "/b"),
                                             destination: nil, bytes: 50, requiresAdmin: false, outcome: .failed, error: "x")
         try await audit.setStatus(.partial, for: plan.id)
-        try await audit.markRestored(entryID: failed)
+        try await audit.markRestored(entryID: failed, restoredTo: URL(filePath: "/tmp/a"))
 
         let batches = try await audit.batches()
         #expect(batches.count == 1)
