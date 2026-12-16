@@ -37,7 +37,7 @@ struct MenuBarContent: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("Liberati questa settimana").font(.caption).foregroundStyle(.secondary)
+                Text("Tolti questa settimana (Cestino incluso)").font(.caption).foregroundStyle(.secondary)
                 Text(ByteCountFormatter.string(fromByteCount: model.freedThisWeek, countStyle: .file))
                     .font(.title2.bold())
                     .monospacedDigit()

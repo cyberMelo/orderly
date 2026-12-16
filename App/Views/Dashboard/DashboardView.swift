@@ -21,7 +21,7 @@ struct DashboardView: View {
                         .foregroundStyle(.secondary)
                         if model.freedThisWeek > 0 {
                             Label {
-                                Text("\(ByteCountFormatter.string(fromByteCount: model.freedThisWeek, countStyle: .file)) liberati questa settimana")
+                                Text("\(ByteCountFormatter.string(fromByteCount: model.freedThisWeek, countStyle: .file)) tolti questa settimana")
                                     .monospacedDigit()
                             } icon: {
                                 Image(systemName: "leaf")
@@ -61,7 +61,7 @@ struct DashboardView: View {
                 }
 
                 HStack {
-                    Label("Ogni azione passa dal Cestino o dalla quarantena ed è registrata: puoi annullarla dalla Cronologia.",
+                    Label("Ogni azione è registrata nella Cronologia. Quello che va nel Cestino o in quarantena si può ripristinare; snapshot e quarantena svuotata sono definitivi.",
                           systemImage: "arrow.uturn.backward.circle")
                         .font(.callout)
                         .foregroundStyle(.secondary)
@@ -77,6 +77,7 @@ struct DashboardView: View {
     }
 
     private var organizeTitle: String {
+        if !model.organizer.rulesLoaded && model.organizer.rulesError != nil { return "rules.json non è valido: le regole non sono state applicate" }
         if model.organizer.isScanning && model.filesToOrganize == 0 { return "Controllo Download e Scrivania…" }
         switch model.filesToOrganize {
         case 0: return "Download e Scrivania sono in ordine"

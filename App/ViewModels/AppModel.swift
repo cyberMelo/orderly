@@ -9,7 +9,8 @@ final class AppModel {
     var selection: SidebarSection? = .overview
     var fullDiskAccess: FullDiskAccessStatus = .unknown
     var history: [AuditBatch] = []
-    /// Spazio liberato nella settimana corrente (Cestino, quarantena, eliminazioni non ripristinate).
+    /// Spazio tolto nella settimana corrente (Cestino, quarantena, eliminazioni non ripristinate).
+    /// Finché il Cestino non viene svuotato, parte di questo spazio è ancora occupato.
     var freedThisWeek: Int64 = 0
     var lastError: String?
     var toast: String?
@@ -187,6 +188,17 @@ final class AppModel {
             lastError = error.localizedDescription
         }
         await loadHistory()
+        refreshModules(after: batch.module)
+    }
+
+    /// Dopo un ripristino i file sono di nuovo al loro posto: si aggiornano anteprime e badge.
+    private func refreshModules(after module: OrderlyModule) {
+        switch module {
+        case .organizer: organizer.scan()
+        case .cleaner: cleaner.scan()
+        case .orphans, .uninstaller: Task { await uninstaller.scanOrphans() }
+        case .duplicates, .manual: break
+        }
     }
 
     /// Le singole voci di un batch, per il dettaglio in Cronologia.
