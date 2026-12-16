@@ -20,6 +20,16 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
     }
 
+    /// `true` se l'utente ha negato le notifiche (o non le ha ancora consentite dopo la richiesta).
+    func isDenied() async -> Bool {
+        await center.notificationSettings().authorizationStatus == .denied
+    }
+
+    /// Impostazioni di Sistema › Notifiche, sulla pagina di Orderly.
+    static var settingsURL: URL {
+        URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(Bundle.main.bundleIdentifier ?? "local.orderly.app")")!
+    }
+
     func post(title: String, body: String, info: [String: String] = [:]) {
         let content = UNMutableNotificationContent()
         content.title = title

@@ -20,6 +20,10 @@ struct RootView: View {
                         FullDiskAccessBanner()
                             .padding([.horizontal, .top], 20)
                     }
+                    if model.watch.notificationsDenied {
+                        NotificationsBanner()
+                            .padding([.horizontal, .top], 20)
+                    }
                     detail(for: section)
                 }
             }
@@ -48,6 +52,7 @@ struct RootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refreshFullDiskAccess()
+            Task { await model.watch.refreshNotificationStatus() }
         }
     }
 
@@ -135,5 +140,29 @@ private struct SidebarFooter: View {
 extension Bundle {
     var shortVersion: String {
         object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–"
+    }
+}
+
+/// Il monitoraggio è acceso ma macOS non mostra le notifiche di Orderly.
+private struct NotificationsBanner: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "bell.slash.fill")
+                .font(.title3)
+                .foregroundStyle(OrderlyTheme.amber)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Notifiche disattivate").font(.headline)
+                Text("Il monitoraggio sposta i file lo stesso, ma senza avvisarti. Attivale per sapere cosa fa Orderly.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Apri Notifiche") { model.watch.openNotificationSettings() }
+                .buttonStyle(.glass)
+        }
+        .padding(14)
+        .glassEffect(.regular, in: .rect(cornerRadius: OrderlyTheme.cardRadius))
     }
 }

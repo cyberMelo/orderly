@@ -46,6 +46,8 @@ final class WatchModel {
 
     var isActive: Bool { downloadsWatcher?.isRunning == true || trashWatcher?.isRunning == true }
     var problem: String?
+    /// Monitoraggio acceso ma notifiche negate: gli spostamenti avvengono senza avviso.
+    private(set) var notificationsDenied = false
 
     private weak var appModel: AppModel?
     private var downloadsWatcher: FolderWatcher?
@@ -99,12 +101,25 @@ final class WatchModel {
             trashWatcher?.stop()
             trashWatcher = nil
         }
+        Task { await refreshNotificationStatus() }
     }
 
     private func requestNotifications() async {
         if !(await NotificationManager.shared.requestAuthorization()) {
             problem = "Le notifiche di Orderly sono disattivate in Impostazioni di Sistema › Notifiche."
         }
+        await refreshNotificationStatus()
+    }
+
+    /// Da richiamare quando Orderly torna in primo piano: l'utente può averle attivate nel frattempo.
+    func refreshNotificationStatus() async {
+        guard isActive else { notificationsDenied = false; return }
+        notificationsDenied = await NotificationManager.shared.isDenied()
+        if !notificationsDenied, problem?.contains("notifiche") == true { problem = nil }
+    }
+
+    func openNotificationSettings() {
+        NSWorkspace.shared.open(NotificationManager.settingsURL)
     }
 
     // MARK: - Download
@@ -125,7 +140,10 @@ final class WatchModel {
         where !organizer.selected.contains(proposal.id) && organizer.alternatives(to: proposal).allSatisfy({ !organizer.selected.contains($0.id) }) {
             excluded.insert(SafetyGuard.canonicalPath(proposal.file.url))
         }
-        guard let plan = AutoOrganizer.plan(preview, rules: rules, onlyAddedAfter: downloadsSince, excluding: excluded) else { return }
+        let plan = AutoOrganizer.plan(preview, rules: rules, onlyAddedAfter: downloadsSince, excluding: excluded)
+        // Senza nomi di file: solo i conteggi, per capire perché un file non è stato spostato.
+        Log.watcher.info("Controllo Download: \(preview.proposals.count) proposte, \(preview.waitingFiles) in scrittura, \(excluded.count) esclusi, \(plan?.items.count ?? 0) da spostare")
+        guard let plan else { return }
         guard let result = await appModel.execute(plan, quiet: true), result.succeeded > 0 else { return }
         let count = result.succeeded
         NotificationManager.shared.post(
