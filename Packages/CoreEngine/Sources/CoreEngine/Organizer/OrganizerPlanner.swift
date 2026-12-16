@@ -147,8 +147,13 @@ public enum OrganizerPlanner {
     public static func duplicatesPlan(_ groups: [DuplicateGroup], keeping keep: [String: URL] = [:]) -> ExecutionPlan {
         var items: [ExecutionItem] = []
         for group in groups {
-            let original = keep[group.id].flatMap { url in group.files.first { $0.url == url } } ?? group.original
-            for file in group.files where file.url != original.url {
+            // Confronto sui percorsi canonici: /var e /private/var (o un URL con / finale) sono lo stesso file.
+            let original = keep[group.id].flatMap { url in
+                let wanted = SafetyGuard.canonicalPath(url)
+                return group.files.first { SafetyGuard.canonicalPath($0.url) == wanted }
+            } ?? group.original
+            let originalPath = SafetyGuard.canonicalPath(original.url)
+            for file in group.files where SafetyGuard.canonicalPath(file.url) != originalPath {
                 items.append(ExecutionItem(source: file.url, action: .trash, sizeInBytes: file.sizeInBytes, risk: .moderate,
                                            reason: "Copia identica di \(displayPath(original.url))"))
             }

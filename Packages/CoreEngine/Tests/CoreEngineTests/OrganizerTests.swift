@@ -145,7 +145,7 @@ struct OrganizerTests {
         let p2 = OrganizerProposal(file: facts(sandbox.home.appending(path: "Desktop/a.pdf")), ruleIDs: [], ruleNames: ["r"], outcome: .move(to: target))
         let preview = CollisionResolver.resolve([p1, p2])
         #expect(preview.proposals.map { $0.destination?.lastPathComponent } == ["a (1).pdf", "a (2).pdf"])
-        #expect(preview.proposals.allSatisfy(\.renamedForCollision))
+        #expect(preview.proposals.allSatisfy { $0.renamedForCollision })
 
         let s1 = OrganizerProposal(file: p1.file, ruleIDs: [], ruleNames: ["r"], outcome: .move(to: target), onCollision: .skip)
         let free = sandbox.home.appending(path: "Documents/PDF/b.pdf")
@@ -230,6 +230,7 @@ struct DuplicateFinderTests {
         try sandbox.file("Downloads/piccolo2.txt", contents: "xz")
         try sandbox.file("Downloads/vuoto1.txt", contents: "")
         try sandbox.file("Downloads/vuoto2.txt", contents: "")
+        try sandbox.file("Downloads/progetto/node_modules/lib/copia-dipendenza.txt", contents: big)
 
         let finder = DuplicateFinder(safetyGuard: sandbox.safetyGuard)
         let groups = await finder.find(in: [sandbox.home.appending(path: "Documents"), sandbox.home.appending(path: "Downloads")])
@@ -259,7 +260,7 @@ struct DuplicateFinderTests {
         let groups = await finder.find(in: [sandbox.home.appending(path: "Documents"), sandbox.home.appending(path: "Downloads")])
         let group = try #require(groups.first)
         let plan = OrganizerPlanner.duplicatesPlan(groups, keeping: [group.id: b])
-        #expect(plan.items.map(\.source) == [a])
+        #expect(plan.items.map { SafetyGuard.canonicalPath($0.source) } == [SafetyGuard.canonicalPath(a)])
         #expect(plan.items.allSatisfy { $0.action == .trash })
         #expect(plan.module == .duplicates)
     }

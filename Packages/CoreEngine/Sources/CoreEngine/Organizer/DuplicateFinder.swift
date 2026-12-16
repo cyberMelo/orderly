@@ -60,6 +60,8 @@ public struct DuplicateProgress: Sendable, Equatable {
 /// 3. SHA-256 completo solo sui candidati rimasti.
 public struct DuplicateFinder: Sendable {
     public static let edgeBytes = 4096
+    /// Cartelle di dipendenze e build: piene di copie volute, non si confrontano.
+    public static let generatedFolders: Set<String> = ["node_modules", "Pods", "DerivedData", "bower_components", "__pycache__"]
 
     public let safetyGuard: SafetyGuard
     /// File più piccoli di così non vengono considerati.
@@ -133,6 +135,10 @@ public struct DuplicateFinder: Sendable {
             ) else { continue }
             for case let url as URL in enumerator {
                 if Task.isCancelled { return [] }
+                if Self.generatedFolders.contains(url.lastPathComponent), FileSystem.isDirectory(url) {
+                    enumerator.skipDescendants()
+                    continue
+                }
                 guard let values = try? url.resourceValues(forKeys: Set(keys)),
                       values.isRegularFile == true, values.isSymbolicLink != true,
                       let size = values.fileSize, Int64(size) >= minimumSize,
