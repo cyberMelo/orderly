@@ -39,7 +39,7 @@ struct OrganizerView: View {
             }
         }
         .sheet(item: $model.pendingPlan) { plan in
-            ConfirmationSheet(plan: plan, confirmTitle: model.applyTitle,
+            ConfirmationSheet(plan: plan, confirmTitle: plan.items.contains { $0.action == .trash } ? "Sposta nel Cestino" : "Ordina \(plan.items.count) file",
                               note: "Ogni spostamento è registrato e annullabile dalla Cronologia. I file da eliminare vanno nel Cestino.") {
                 Task { await model.confirm(plan, using: appModel) }
             }
@@ -128,7 +128,7 @@ private struct PreviewTab: View {
                 .foregroundStyle(OrderlyTheme.amber)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Cosa farebbe Orderly con le tue regole").font(.headline)
-                Text("Ho controllato \(model.watchedFoldersSummary) e questi file corrispondono alle regole attive. Per ognuno vedi dove si trova ora e dove andrebbe. **Non è stato ancora spostato nulla**: togli la spunta ai file che vuoi lasciare dove sono, poi premi il pulsante in basso. Potrai annullare tutto dalla Cronologia.")
+                Text("Ho controllato \(model.watchedFoldersSummary) e questi file corrispondono alle regole attive. Per ognuno vedi dove si trova ora e dove andrebbe. **Non è stato ancora spostato nulla**: togli la spunta ai file che vuoi lasciare dove sono, poi premi **Ordina** in basso. I file del gruppo "File vecchi" vanno invece nel Cestino con il loro pulsante. Potrai annullare tutto dalla Cronologia.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -167,11 +167,18 @@ private struct PreviewTab: View {
             Spacer()
             Button("Inverti selezione") { model.invertSelection() }
                 .buttonStyle(.glass)
-            Button(model.applyTitle) { model.prepare() }
+            if model.selectedTrashCount > 0 {
+                Button("Sposta nel Cestino (\(model.selectedTrashCount))") { model.prepareTrash() }
+                    .buttonStyle(.glass)
+                    .tint(OrderlyTheme.coral)
+                    .disabled(model.isScanning)
+                    .help("Solo i file selezionati con destinazione Cestino. Prima della conferma vedi l'elenco.")
+            }
+            Button("Ordina \(model.selectedMoveCount) file") { model.prepareOrganize() }
                 .buttonStyle(.glassProminent)
                 .tint(OrderlyTheme.amber)
-                .disabled(model.selected.isEmpty || model.isScanning)
-                .help("Mostra il riepilogo da confermare: nessun file viene spostato prima della conferma.")
+                .disabled(model.selectedMoveCount == 0 || model.isScanning)
+                .help("Sposta o rinomina i file selezionati nella destinazione indicata. Prima della conferma vedi l'elenco.")
         }
         .padding(16)
         .glassEffect(.regular, in: .rect(cornerRadius: OrderlyTheme.cardRadius))

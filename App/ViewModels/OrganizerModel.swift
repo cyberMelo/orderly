@@ -72,16 +72,6 @@ final class OrganizerModel {
     var selectedMoveCount: Int { selectedProposals.filter { $0.outcome != .trash }.count }
     var selectedTrashCount: Int { selectedProposals.filter { $0.outcome == .trash }.count }
 
-    /// Testo del pulsante principale: dice esattamente cosa succede.
-    var applyTitle: String {
-        switch (selectedMoveCount, selectedTrashCount) {
-        case (0, 0): "Seleziona dei file"
-        case (let m, 0): "Sposta \(m) file"
-        case (0, let t): "Cestina \(t) file"
-        case (let m, let t): "Sposta \(m) file e cestina \(t)"
-        }
-    }
-
     func setSelected(_ on: Bool, _ proposals: [OrganizerProposal]) {
         if on {
             proposals.forEach(select)
@@ -253,20 +243,28 @@ final class OrganizerModel {
     /// prima di confermare si chiede se ordinarli invece.
     var trashWarning: [OrganizerProposal] = []
 
-    func prepare() {
-        let chosen = selectedProposals
+    /// Ordina (sposta o rinomina) solo i file selezionati che hanno una destinazione.
+    func prepareOrganize() {
+        let chosen = selectedProposals.filter { $0.outcome != .trash }
+        guard !chosen.isEmpty else { return }
+        pendingPlan = OrganizerPlanner.plan(chosen)
+    }
+
+    /// Cestina solo i file selezionati per il Cestino. Prima avvisa se un'altra regola li saprebbe ordinare.
+    func prepareTrash(warn: Bool = true) {
+        let chosen = selectedProposals.filter { $0.outcome == .trash }
         guard !chosen.isEmpty else { return }
         let risky = chosen.filter { proposal in
-            proposal.outcome == .trash && alternatives(to: proposal).contains { $0.outcome != .trash }
+            alternatives(to: proposal).contains { $0.outcome != .trash }
         }
-        if !risky.isEmpty {
+        if warn, !risky.isEmpty {
             trashWarning = risky
             return
         }
         pendingPlan = OrganizerPlanner.plan(chosen)
     }
 
-    /// Dall'avviso: ordina quei file con l'altra regola invece di cestinarli.
+    /// Dall'avviso: quei file non vanno nel Cestino ma restano selezionati per "Ordina".
     func organizeInsteadOfTrashing() {
         for proposal in trashWarning {
             if let alternative = alternatives(to: proposal).first(where: { $0.outcome != .trash }) {
@@ -274,22 +272,20 @@ final class OrganizerModel {
             }
         }
         trashWarning = []
-        prepare()
+        prepareTrash(warn: false)
     }
 
     /// Dall'avviso: toglie quei file dalla selezione.
     func dropWarnedFiles() {
         selected.subtract(trashWarning.map(\.id))
         trashWarning = []
-        prepare()
+        prepareTrash(warn: false)
     }
 
     /// Dall'avviso: cestina comunque.
     func trashAnyway() {
         trashWarning = []
-        let chosen = selectedProposals
-        guard !chosen.isEmpty else { return }
-        pendingPlan = OrganizerPlanner.plan(chosen)
+        prepareTrash(warn: false)
     }
 
     func confirm(_ plan: ExecutionPlan, using appModel: AppModel) async {
