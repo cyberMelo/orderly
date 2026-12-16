@@ -22,6 +22,7 @@ struct OrganizerView: View {
             case .preview: PreviewTab(model: model)
             case .rules: RulesTab(model: model)
             case .duplicates: DuplicatesTab(model: model)
+            case .large: LargeFilesTab(model: model)
             }
         }
         .toolbar {
@@ -61,6 +62,12 @@ struct OrganizerView: View {
             Button("Annulla", role: .cancel) { model.trashWarning = [] }
         } message: {
             Text(trashWarningMessage)
+        }
+        .sheet(item: $model.pendingLargePlan) { plan in
+            ConfirmationSheet(plan: plan, confirmTitle: "Sposta nel Cestino",
+                              note: "I file vanno nel Cestino e si ripristinano dalla Cronologia. Lo spazio si libera solo svuotando il Cestino.") {
+                Task { await model.confirmLarge(plan, using: appModel) }
+            }
         }
         .sheet(item: $model.editingRule) { rule in
             RuleEditorSheet(rule: rule) { model.save($0) }
@@ -592,5 +599,135 @@ private struct DuplicateCard: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(color.opacity(0.10), in: .rect(cornerRadius: OrderlyTheme.rowRadius))
+    }
+}
+
+// MARK: - File grandi
+
+private struct LargeFilesTab: View {
+    @Bindable var model: OrganizerModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    header
+                    if model.isFindingLarge {
+                        HStack(spacing: 10) {
+                            ProgressView().controlSize(.small)
+                            Text("Cerco i file più grandi…")
+                            Spacer()
+                        }
+                        .orderlyCard()
+                    } else if model.largeSearched && model.largeFiles.isEmpty {
+                        ContentUnavailableView("Nessun file grande", systemImage: "externaldrive",
+                                               description: Text("Nessun file supera \(model.largeThresholdMB) MB nelle cartelle scelte."))
+                    }
+                    if model.largeSearched && !model.isFindingLarge && model.largeSkippedCloud > 0 {
+                        Label("\(model.largeSkippedCloud) file su iCloud non scaricati sul Mac non sono stati controllati.", systemImage: "icloud")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    if !model.largeFiles.isEmpty {
+                        VStack(spacing: 0) {
+                            ForEach(model.largeFiles) { file in
+                                LargeFileRow(file: file, model: model)
+                                if file.id != model.largeFiles.last?.id { Divider() }
+                            }
+                        }
+                        .orderlyCard()
+                    }
+                }
+                .padding(24)
+            }
+            if !model.largeFiles.isEmpty { footer }
+        }
+        .task { if !model.largeSearched { model.findLargeFiles() } }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("File più grandi di").font(.headline)
+                Picker("Soglia", selection: $model.largeThresholdMB) {
+                    ForEach([50, 100, 500, 1000], id: \.self) { Text($0 >= 1000 ? "1 GB" : "\($0) MB").tag($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
+                Spacer()
+                Button("Cerca") { model.findLargeFiles() }
+                    .buttonStyle(.glassProminent)
+                    .tint(OrderlyTheme.amber)
+                    .disabled(model.isFindingLarge || model.duplicateFolders.isEmpty)
+            }
+            Text("Cartelle: " + model.duplicateFolders.map { OrganizerPlanner.displayPath($0) }.joined(separator: ", ") + " (le stesse dei Duplicati), con le sottocartelle. Niente è selezionato: scegli tu cosa togliere.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .orderlyCard()
+    }
+
+    private var footer: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Selezionati").font(.caption).foregroundStyle(.secondary)
+                Text(ByteCountFormatter.string(fromByteCount: model.largeSelectedBytes, countStyle: .file))
+                    .font(.title2.bold())
+                    .monospacedDigit()
+            }
+            Text("\(model.largeFiles.count) file").foregroundStyle(.secondary)
+            Spacer()
+            Button("Sposta nel Cestino (\(model.largeSelected.count))") { model.prepareLargeTrash() }
+                .buttonStyle(.glassProminent)
+                .tint(OrderlyTheme.coral)
+                .disabled(model.largeSelected.isEmpty)
+        }
+        .padding(16)
+        .glassEffect(.regular, in: .rect(cornerRadius: OrderlyTheme.cardRadius))
+        .padding(12)
+    }
+}
+
+private struct LargeFileRow: View {
+    let file: LargeFile
+    @Bindable var model: OrganizerModel
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Toggle("Seleziona \(file.url.lastPathComponent)", isOn: Binding(
+                get: { model.largeSelected.contains(file.id) },
+                set: { on in if on { model.largeSelected.insert(file.id) } else { model.largeSelected.remove(file.id) } }
+            ))
+            .labelsHidden()
+            .toggleStyle(.checkbox)
+            Image(nsImage: NSWorkspace.shared.icon(forFile: file.url.path(percentEncoded: false)))
+                .resizable()
+                .frame(width: 22, height: 22)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(file.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                Text(OrganizerPlanner.displayPath(file.url.deletingLastPathComponent()))
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer()
+            if let used = file.lastUsed ?? file.modified {
+                Text((file.lastUsed == nil ? "modificato " : "aperto ") + used.formatted(.relative(presentation: .named)))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Text(ByteCountFormatter.string(fromByteCount: file.sizeInBytes, countStyle: .file))
+                .font(.callout.monospacedDigit())
+                .frame(minWidth: 70, alignment: .trailing)
+            Button {
+                NSWorkspace.shared.activateFileViewerSelecting([file.url])
+            } label: {
+                Image(systemName: "magnifyingglass")
+            }
+            .buttonStyle(.borderless)
+            .help("Mostra nel Finder")
+        }
+        .padding(.vertical, 6)
     }
 }

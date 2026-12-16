@@ -7,13 +7,14 @@ import Observation
 @Observable
 final class OrganizerModel {
     enum Tab: String, CaseIterable, Identifiable {
-        case preview, rules, duplicates
+        case preview, rules, duplicates, large
         var id: String { rawValue }
         var title: String {
             switch self {
             case .preview: "Anteprima"
             case .rules: "Regole"
             case .duplicates: "Duplicati"
+            case .large: "File grandi"
             }
         }
     }
@@ -48,6 +49,15 @@ final class OrganizerModel {
     /// File su iCloud non scaricati, saltati per non scaricarli.
     var skippedCloudFiles = 0
     var pendingDuplicatesPlan: ExecutionPlan?
+
+    // MARK: File grandi (stesse cartelle dei duplicati)
+    var largeThresholdMB = 50
+    var largeFiles: [LargeFile] = []
+    var largeSelected: Set<URL> = []
+    var isFindingLarge = false
+    var largeSearched = false
+    var largeSkippedCloud = 0
+    var pendingLargePlan: ExecutionPlan?
     private var duplicateTask: Task<Void, Never>?
 
     var selectedProposals: [OrganizerProposal] {
@@ -412,5 +422,42 @@ final class OrganizerModel {
             let left = group.files.filter { !removed.contains($0.url) }
             return left.count > 1 ? DuplicateGroup(id: group.id, sizeInBytes: group.sizeInBytes, files: left) : nil
         }
+    }
+
+    // MARK: - File grandi
+
+    var largeSelectedBytes: Int64 {
+        largeFiles.filter { largeSelected.contains($0.id) }.reduce(0) { $0 + $1.sizeInBytes }
+    }
+
+    func findLargeFiles() {
+        guard !isFindingLarge else { return }
+        isFindingLarge = true
+        let folders = duplicateFolders
+        let threshold = Int64(largeThresholdMB) * 1024 * 1024
+        Task {
+            let result = await Task.detached { LargeFileFinder(threshold: threshold).search(in: folders) }.value
+            largeFiles = result.files
+            largeSkippedCloud = result.skippedCloudFiles
+            // Nessuna preselezione: sono file tuoi, si sceglie uno per uno.
+            largeSelected.formIntersection(Set(result.files.map(\.id)))
+            isFindingLarge = false
+            largeSearched = true
+        }
+    }
+
+    func prepareLargeTrash() {
+        let files = largeFiles.filter { largeSelected.contains($0.id) }
+        guard !files.isEmpty else { return }
+        pendingLargePlan = LargeFileFinder.trashPlan(files)
+    }
+
+    func confirmLarge(_ plan: ExecutionPlan, using appModel: AppModel) async {
+        pendingLargePlan = nil
+        let result = await appModel.execute(plan)
+        let failed = Set((result?.failures ?? []).map(\.source))
+        let removed = result == nil ? [] : Set(plan.items.map(\.source)).subtracting(failed)
+        largeFiles.removeAll { removed.contains($0.url) }
+        largeSelected.subtract(removed)
     }
 }

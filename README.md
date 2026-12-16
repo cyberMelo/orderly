@@ -33,7 +33,7 @@ Poi in **Impostazioni di Sistema › Privacy e sicurezza › Accesso completo al
 ## Uso quotidiano
 
 - **Panoramica**: spazio disco e azioni consigliate (file da ordinare, spazio sicuro da liberare, residui di app).
-- **Ordina File**: anteprima Da → A secondo le regole di `~/Library/Application Support/Orderly/rules.json`, regole modificabili, ricerca duplicati in 3 stadi (i file iCloud non scaricati vengono saltati).
+- **Ordina File**: anteprima Da → A secondo le regole di `~/Library/Application Support/Orderly/rules.json`, regole modificabili, ricerca duplicati in 3 stadi (i file iCloud non scaricati vengono saltati). Regole pronte per Download (banca e fisco, WhatsApp, scansioni, contratti e CV, scuola, moduli, registri, immagini, video, audio, residui di Word), tutte non preselezionate: il monitoraggio non le applica da solo. Vista **File grandi** (soglia 50 MB–1 GB) per scegliere a mano cosa mandare nel Cestino.
 - **Pulizia Disco** e **Disinstalla App**: sempre con anteprima e conferma.
 - **Avvio**: i programmi di terze parti che macOS avvia da solo (LaunchAgents del tuo utente, LaunchAgents e LaunchDaemons di sistema). Mai elementi Apple, niente preselezioni; i residui con programma mancante sono segnalati. "Disattiva" sposta il plist nel Cestino (quelli di sistema nella quarantena, con password) e si ripristina dalla Cronologia; vale dal prossimo accesso. Le app in "Apri all'accesso" e gli agenti dentro le app si gestiscono in Impostazioni › Elementi di login (c'è il pulsante).
 - **Cronologia**: ogni operazione con i suoi file; si annulla tutta o un file alla volta.

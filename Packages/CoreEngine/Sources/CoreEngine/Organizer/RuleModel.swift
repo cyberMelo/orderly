@@ -264,7 +264,7 @@ public struct RuleSet: Codable, Sendable, Equatable {
     public var rules: [OrganizerRule]
 
     /// Versione attuale del formato; le versioni precedenti vengono aggiornate in `RuleStore.load`.
-    public static let currentVersion = 2
+    public static let currentVersion = 3
 
     public init(version: Int = RuleSet.currentVersion, rules: [OrganizerRule]) {
         self.version = version
@@ -296,8 +296,60 @@ public struct RuleSet: Codable, Sendable, Equatable {
             for index in copy.rules.indices { copy.rules[index].priority += 1 }
             copy.rules.insert(Self.oldFilesRule(priority: 1), at: 0)
         }
+        if copy.version < 3 {
+            // Regole nate dall'analisi di Download (16 dic 2026): si aggiungono in coda, non preselezionate.
+            let names = Set(copy.rules.map(\.name))
+            var next = (copy.rules.map(\.priority).max() ?? 0) + 1
+            for rule in Self.downloadRules(startingAt: next) where !names.contains(rule.name) {
+                var rule = rule
+                rule.priority = next
+                next += 1
+                copy.rules.append(rule)
+            }
+        }
         copy.version = Self.currentVersion
         return copy
+    }
+
+    /// Regole per i file tipici di Download. Partono deselezionate: si controllano in Anteprima
+    /// e il monitoraggio automatico non le applica (usa solo le regole preselezionate).
+    public static func downloadRules(startingAt first: Int) -> [OrganizerRule] {
+        let downloads = ["~/Downloads"]
+        let definitions: [(String, [RuleCondition], [RuleAction])] = [
+            ("Residui di Word", [.nameRegex(#"^~\$"#), .olderThan(7, .added)], [.trash]),
+            ("Banca e fisco",
+             [.extensions(["pdf", "csv"]),
+              .nameRegex(#"(?i)(^bonifico|^coordinate_conto|coordinate bancarie|bollettino|benestare|^dettaglio_investimenti|stampadisposizione|(^|[^a-z])(isee|cu20\d\d|cuk_)|ritenuta)"#)],
+             [.move(to: "~/Documents/Banca e fisco/{year}")]),
+            ("Foto e video WhatsApp",
+             [.extensions(["jpg", "jpeg", "png", "mp4", "mov"]), .nameRegex(#"(?i)(whatsapp (image|video)|video whatsapp|-WA\d{4})"#)],
+             [.move(to: "~/Pictures/WhatsApp/{year}")]),
+            ("Scansioni",
+             [.extensions(["pdf", "jpg", "jpeg"]), .nameRegex(#"(?i)^(camscanner|scan_\d|ccf_\d|img\d{8}_|image to pdf)"#)],
+             [.move(to: "~/Documents/Scansioni/{year}")]),
+            ("Contratti e CV",
+             [.extensions(["pdf", "doc", "docx", "odt", "rtf", "txt", "pages"]),
+              .nameRegex(#"(?i)((^|[^a-z])(cv|curriculum)([^a-z]|$)|contratt|lettera intesa|incarico professionale|polizza)"#)],
+             [.move(to: "~/Documents/Contratti e CV")]),
+            ("Scuola e tesi",
+             [.extensions(["pdf", "doc", "docx", "odt", "ppt", "pptx"]),
+              .nameRegex(#"(?i)(tesi([^a-z]|$)|piano_di_studio|progettazione|tirocinio|libretto|sociogramma|master)"#)],
+             [.move(to: "~/Documents/Scuola")]),
+            ("Moduli e deleghe",
+             [.extensions(["pdf", "doc", "docx"]),
+              .nameRegex(#"(?i)(modulo|allegato|dichiarazione|informativa|liberatoria|delega|autorizzazione|domanda|iscrizione)"#)],
+             [.move(to: "~/Documents/Moduli")]),
+            ("Registri e calendari",
+             [.extensions(["pdf", "doc", "docx", "xls", "xlsx"]), .nameRegex(#"(?i)(registro|timesheet|calendario)"#)],
+             [.move(to: "~/Documents/Registri/{year}")]),
+            ("Altre immagini", [.kind(.image)], [.move(to: "~/Pictures/Da Download/{year}")]),
+            ("Video da Download", [.kind(.video)], [.move(to: "~/Movies/Da Download")]),
+            ("Audio da Download", [.kind(.audio)], [.move(to: "~/Music/Da Download")]),
+        ]
+        return definitions.enumerated().map { index, definition in
+            OrganizerRule(name: definition.0, priority: first + index, sourceFolders: downloads,
+                          conditions: definition.1, actions: definition.2, preselected: false)
+        }
     }
 
     /// Preset iniziali.
@@ -332,7 +384,7 @@ public struct RuleSet: Codable, Sendable, Equatable {
                 conditions: [.extensions(["dmg", "pkg", "mpkg"]), .olderThan(7, .added)],
                 actions: [.trash]
             ),
-        ])
+        ] + downloadRules(startingAt: 6))
     }
 }
 

@@ -39,7 +39,8 @@ struct OrganizerTests {
         let sandbox = try Sandbox()
         let engine = engine(sandbox)
         // "File vecchi" ha un test a parte: qui i file di prova sono datati marzo e la coprirebbe.
-        let rules = RuleSet.presets.activeRules.filter { $0.name != "File vecchi" }
+        // Anche le regole di Download non preselezionate hanno un test a parte.
+        let rules = RuleSet.presets.activeRules.filter(\.isPreselected)
         let downloads = sandbox.home.appending(path: "Downloads")
 
         let invoice = engine.evaluate(facts(downloads.appending(path: "Fattura_123.pdf")), rules: rules)
@@ -232,7 +233,8 @@ struct OrganizerTests {
         try RuleStore.save(RuleSet(version: 1, rules: [mine]), home: sandbox.home)
         let loaded = try RuleStore.load(home: sandbox.home)
         #expect(loaded.version == RuleSet.currentVersion)
-        #expect(loaded.rules.map(\.name) == ["File vecchi", "Mia"])
+        #expect(Array(loaded.rules.map(\.name).prefix(2)) == ["File vecchi", "Mia"])
+        #expect(loaded.rules.count == 2 + RuleSet.downloadRules(startingAt: 1).count)
         #expect(loaded.rules[1].priority == 2)
         #expect(loaded.rules[1].enabled == false)
         #expect(loaded.rules[0].preselected == false)
@@ -251,6 +253,74 @@ struct OrganizerTests {
         try Data("{ non valido".utf8).write(to: RuleStore.fileURL(home: sandbox.home))
         #expect(throws: (any Error).self) { try RuleStore.load(home: sandbox.home) }
         #expect(try sandbox.read(RuleStore.fileURL(home: sandbox.home)) == "{ non valido")
+    }
+}
+
+@Suite("Regole per Download e file grandi")
+struct DownloadRulesTests {
+    private func facts(_ url: URL) -> FileFacts {
+        let old = Date(timeIntervalSince1970: 1_750_000_000)
+        return FileFacts(url: url, created: old, modified: old, added: old, lastOpened: nil)
+    }
+
+    @Test("Ogni gruppo finisce nella sua regola, tutte non preselezionate")
+    func downloadRules() throws {
+        let sandbox = try Sandbox()
+        let engine = RuleEngine(home: sandbox.home)
+        let rules = RuleSet.presets.activeRules.filter { $0.name != "File vecchi" }
+        let downloads = sandbox.home.appending(path: "Downloads")
+        func rule(_ name: String) -> String? { engine.evaluate(facts(downloads.appending(path: name)), rules: rules)?.ruleNames.first }
+
+        #expect(rule("~$relazione.docx") == "Residui di Word")
+        #expect(rule("BONIFICO_EURO_2024_01.pdf") == "Banca e fisco")
+        #expect(rule("ISEE_2025.pdf") == "Banca e fisco")
+        #expect(rule("WhatsApp Image 2025-03-01 at 10.00.jpeg") == "Foto e video WhatsApp")
+        #expect(rule("CamScanner 01-02-2025.pdf") == "Scansioni")
+        #expect(rule("CV-Mario.pdf") == "Contratti e CV")
+        #expect(rule("Tesi_finale.docx") == "Scuola e tesi")
+        #expect(rule("Modulo iscrizione.pdf") == "Moduli e deleghe")
+        #expect(rule("Registro Presenze.xlsx") == "Registri e calendari")
+        #expect(rule("IMG_1234.jpg") == "Altre immagini")
+        #expect(rule("lezione.m4v") == "Video da Download")
+        #expect(rule("canzone.mp3") == "Audio da Download")
+        #expect(rule("Fattura_123.pdf") == "Fatture PDF")
+        #expect(rule("Schermata 2025-01-01 alle 10.00.png") == "Screenshot")
+        #expect(rule("manuale.pdf") == nil)
+        // Parole simili ma non uguali non contano.
+        #expect(rule("cvs-report.pdf") == nil)
+        #expect(RuleSet.downloadRules(startingAt: 1).allSatisfy { !$0.isPreselected })
+        // Il monitoraggio non le usa.
+        let automatic = Set(AutoOrganizer.automaticRules(RuleSet.presets).rules.map(\.name))
+        #expect(automatic.isDisjoint(with: RuleSet.downloadRules(startingAt: 1).map(\.name)))
+    }
+
+    @Test("rules.json versione 2: aggiunge le regole di Download in coda, una volta sola")
+    func migrationV3() throws {
+        let sandbox = try Sandbox()
+        let mine = OrganizerRule(name: "Scansioni", priority: 4, sourceFolders: ["~/Desktop"],
+                                 conditions: [.extensions(["tiff"])], actions: [.trash])
+        try RuleStore.save(RuleSet(version: 2, rules: [RuleSet.oldFilesRule(), mine]), home: sandbox.home)
+        let loaded = try RuleStore.load(home: sandbox.home)
+        #expect(loaded.version == 3)
+        // La regola dell'utente con lo stesso nome resta com'è e non viene duplicata.
+        #expect(loaded.rules.filter { $0.name == "Scansioni" } == [mine])
+        #expect(loaded.rules.count == 2 + RuleSet.downloadRules(startingAt: 1).count - 1)
+        #expect(loaded.rules.dropFirst(2).map(\.priority) == Array(5..<(5 + loaded.rules.count - 2)))
+        #expect(try RuleStore.load(home: sandbox.home) == loaded)
+    }
+
+    @Test("File grandi: sopra la soglia, dal più grande, anche nelle sottocartelle")
+    func largeFiles() throws {
+        let sandbox = try Sandbox()
+        try sandbox.file("Downloads/piccolo.txt", contents: "x")
+        try sandbox.file("Downloads/medio.bin", contents: String(repeating: "a", count: 2_000))
+        try sandbox.file("Downloads/sotto/grande.bin", contents: String(repeating: "b", count: 5_000))
+        let result = LargeFileFinder(safetyGuard: sandbox.safetyGuard, threshold: 1_000)
+            .search(in: [sandbox.home.appending(path: "Downloads")])
+        #expect(result.files.map(\.url.lastPathComponent) == ["grande.bin", "medio.bin"])
+        let plan = LargeFileFinder.trashPlan(result.files)
+        #expect(plan.items.allSatisfy { $0.action == .trash })
+        #expect(plan.isUndoable)
     }
 }
 
