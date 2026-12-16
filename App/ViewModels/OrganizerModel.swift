@@ -210,7 +210,11 @@ final class OrganizerModel {
             let defaults = Set(found.defaultSelection(rules: ruleSet.rules).map(\.id))
             let previous = selected
             preview = found
-            selected = Set(found.proposals.map(\.id).filter { known.contains($0) ? previous.contains($0) : defaults.contains($0) })
+            let wanted = found.proposals.filter { known.contains($0.id) ? previous.contains($0.id) : defaults.contains($0.id) }
+            // Al massimo una proposta per file: vince la scelta già fatta dall'utente.
+            var seen = Set<URL>()
+            let ordered = wanted.filter { known.contains($0.id) } + wanted.filter { !known.contains($0.id) }
+            selected = Set(ordered.filter { seen.insert($0.file.url).inserted }.map(\.id))
             isScanning = false
         }
     }
