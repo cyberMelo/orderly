@@ -9,4 +9,5 @@ public enum Log {
     public static let permissions = Logger(subsystem: subsystem, category: "permissions")
     public static let privileged = Logger(subsystem: subsystem, category: "privileged")
     public static let watcher = Logger(subsystem: subsystem, category: "watcher")
+    public static let paperless = Logger(subsystem: subsystem, category: "paperless")
 }

@@ -291,6 +291,7 @@ private struct ProposalRow: View {
             Text(ByteCountFormatter.string(fromByteCount: proposal.file.sizeInBytes, countStyle: .file))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
+            PaperlessButton(file: proposal.file.url)
             Button {
                 NSWorkspace.shared.activateFileViewerSelecting([proposal.file.url])
             } label: {
@@ -300,6 +301,10 @@ private struct ProposalRow: View {
             .help("Mostra nel Finder")
         }
         .padding(.vertical, 6)
+        .contextMenu {
+            PaperlessMenuItem(file: proposal.file.url)
+            Button("Mostra nel Finder") { NSWorkspace.shared.activateFileViewerSelecting([proposal.file.url]) }
+        }
     }
 
     private var icon: String {
@@ -720,6 +725,7 @@ private struct LargeFileRow: View {
             Text(ByteCountFormatter.string(fromByteCount: file.sizeInBytes, countStyle: .file))
                 .font(.callout.monospacedDigit())
                 .frame(minWidth: 70, alignment: .trailing)
+            PaperlessButton(file: file.url)
             Button {
                 NSWorkspace.shared.activateFileViewerSelecting([file.url])
             } label: {
@@ -729,5 +735,9 @@ private struct LargeFileRow: View {
             .help("Mostra nel Finder")
         }
         .padding(.vertical, 6)
+        .contextMenu {
+            PaperlessMenuItem(file: file.url)
+            Button("Mostra nel Finder") { NSWorkspace.shared.activateFileViewerSelecting([file.url]) }
+        }
     }
 }

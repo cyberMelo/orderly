@@ -107,6 +107,7 @@ struct MenuBarContent: View {
             HStack {
                 Button("Apri Orderly") { show(model.selection ?? .overview) }
                 Spacer()
+                SettingsLink { Text("Impostazioni…") }
                 Button("Esci") { NSApp.terminate(nil) }
             }
             .buttonStyle(.borderless)

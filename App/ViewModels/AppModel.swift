@@ -23,6 +23,7 @@ final class AppModel {
     let uninstaller = UninstallerModel()
     let watch = WatchModel()
     let startup = StartupModel()
+    let paperless = PaperlessModel()
 
     /// Apre la finestra principale anche se è stata chiusa (impostata dalla barra dei menu).
     var openMainWindow: (() -> Void)?

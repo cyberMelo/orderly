@@ -40,6 +40,10 @@ targets:
         LSApplicationCategoryType: public.app-category.utilities
         NSHumanReadableCopyright: Uso personale
         NSAppleEventsUsageDescription: Orderly usa AppleScript solo per chiederti la password quando deve spostare file di sistema.
+        NSLocalNetworkUsageDescription: Orderly si collega al tuo server Paperless solo quando invii un documento o provi la connessione.
+        NSAppTransportSecurity:
+          # Paperless in un home lab spesso è su http o su nomi locali: si collega solo all'indirizzo scelto nelle Impostazioni.
+          NSAllowsArbitraryLoads: true
     entitlements:
       path: App/Resources/Orderly.entitlements
       properties:
