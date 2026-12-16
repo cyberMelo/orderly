@@ -1,0 +1,212 @@
+import CryptoKit
+import Foundation
+
+/// Un file in un gruppo di duplicati.
+public struct DuplicateFile: Sendable, Equatable, Identifiable {
+    public var id: URL { url }
+    public let url: URL
+    public let sizeInBytes: Int64
+    public let created: Date?
+    public let modified: Date?
+
+    public init(url: URL, sizeInBytes: Int64, created: Date? = nil, modified: Date? = nil) {
+        self.url = url
+        self.sizeInBytes = sizeInBytes
+        self.created = created
+        self.modified = modified
+    }
+}
+
+/// File con contenuto identico byte per byte.
+public struct DuplicateGroup: Sendable, Equatable, Identifiable {
+    /// SHA-256 completo del contenuto.
+    public let id: String
+    public let sizeInBytes: Int64
+    /// Tutti i file, con l'originale proposto per primo.
+    public let files: [DuplicateFile]
+
+    public init(id: String, sizeInBytes: Int64, files: [DuplicateFile]) {
+        precondition(!files.isEmpty)
+        self.id = id
+        self.sizeInBytes = sizeInBytes
+        self.files = files
+    }
+
+    public var original: DuplicateFile { files[0] }
+    public var duplicates: [DuplicateFile] { Array(files.dropFirst()) }
+    /// Spazio recuperabile tenendo un solo file.
+    public var reclaimableBytes: Int64 { sizeInBytes * Int64(files.count - 1) }
+}
+
+/// Avanzamento della ricerca, per la UI.
+public struct DuplicateProgress: Sendable, Equatable {
+    public enum Stage: Int, Sendable { case listing = 1, quickHash, fullHash }
+    public let stage: Stage
+    public let processed: Int
+    public let total: Int
+
+    public var description: String {
+        switch stage {
+        case .listing: "Elenco dei file… \(processed)"
+        case .quickHash: "Confronto rapido \(processed) di \(total)"
+        case .fullHash: "Verifica completa \(processed) di \(total)"
+        }
+    }
+}
+
+/// Ricerca duplicati in 3 stadi:
+/// 1. stessa dimensione esatta (esclusi file vuoti e dimensioni uniche);
+/// 2. SHA-256 dei primi e degli ultimi 4 KB;
+/// 3. SHA-256 completo solo sui candidati rimasti.
+public struct DuplicateFinder: Sendable {
+    public static let edgeBytes = 4096
+
+    public let safetyGuard: SafetyGuard
+    /// File più piccoli di così non vengono considerati.
+    public let minimumSize: Int64
+
+    public init(safetyGuard: SafetyGuard = SafetyGuard(), minimumSize: Int64 = 1) {
+        self.safetyGuard = safetyGuard
+        self.minimumSize = max(1, minimumSize)
+    }
+
+    public func find(
+        in folders: [URL],
+        progress: (@Sendable (DuplicateProgress) -> Void)? = nil
+    ) async -> [DuplicateGroup] {
+        // Stadio 1: per dimensione.
+        let files = list(folders, progress: progress)
+        var bySize: [Int64: [DuplicateFile]] = [:]
+        for file in files { bySize[file.sizeInBytes, default: []].append(file) }
+        let sameSize = bySize.values.filter { $0.count > 1 }
+
+        // Stadio 2: inizio + fine.
+        let quickTotal = sameSize.reduce(0) { $0 + $1.count }
+        var quickDone = 0
+        var candidates: [[DuplicateFile]] = []
+        for group in sameSize {
+            if Task.isCancelled { return [] }
+            var byQuick: [String: [DuplicateFile]] = [:]
+            for file in group {
+                if let hash = Self.quickHash(file.url, size: file.sizeInBytes) {
+                    byQuick[hash, default: []].append(file)
+                }
+                quickDone += 1
+                if quickDone % 50 == 0 { progress?(.init(stage: .quickHash, processed: quickDone, total: quickTotal)) }
+            }
+            candidates += byQuick.values.filter { $0.count > 1 }
+        }
+
+        // Stadio 3: contenuto completo.
+        let fullTotal = candidates.reduce(0) { $0 + $1.count }
+        var fullDone = 0
+        var groups: [DuplicateGroup] = []
+        for group in candidates {
+            var byFull: [String: [DuplicateFile]] = [:]
+            for file in group {
+                if Task.isCancelled { return [] }
+                // File piccoli: l'hash rapido copre già tutto il contenuto.
+                if let hash = Self.fullHash(file.url) {
+                    byFull[hash, default: []].append(file)
+                }
+                fullDone += 1
+                progress?(.init(stage: .fullHash, processed: fullDone, total: fullTotal))
+            }
+            for (hash, same) in byFull where same.count > 1 {
+                groups.append(DuplicateGroup(id: hash, sizeInBytes: same[0].sizeInBytes, files: Self.ordered(same)))
+            }
+        }
+        return groups.sorted { ($0.reclaimableBytes, $0.original.url.path(percentEncoded: false)) > ($1.reclaimableBytes, $1.original.url.path(percentEncoded: false)) }
+    }
+
+    /// Elenca i file (anche nelle sottocartelle), senza entrare nei pacchetti (.app, .photoslibrary...)
+    /// e contando una sola volta i file con più collegamenti fisici.
+    func list(_ folders: [URL], progress: (@Sendable (DuplicateProgress) -> Void)?) -> [DuplicateFile] {
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .creationDateKey,
+                                      .contentModificationDateKey, .fileResourceIdentifierKey]
+        var seen = Set<String>()
+        var result: [DuplicateFile] = []
+        for folder in folders {
+            guard let enumerator = FileManager.default.enumerator(
+                at: folder, includingPropertiesForKeys: keys,
+                options: [.skipsHiddenFiles, .skipsPackageDescendants], errorHandler: { _, _ in true }
+            ) else { continue }
+            for case let url as URL in enumerator {
+                if Task.isCancelled { return [] }
+                guard let values = try? url.resourceValues(forKeys: Set(keys)),
+                      values.isRegularFile == true, values.isSymbolicLink != true,
+                      let size = values.fileSize, Int64(size) >= minimumSize,
+                      !OrganizerScanner.partialExtensions.contains(url.pathExtension.lowercased())
+                else { continue }
+                let identity = values.fileResourceIdentifier.map { String(describing: $0) } ?? SafetyGuard.canonicalPath(url)
+                guard seen.insert(identity).inserted else { continue }
+                guard (try? safetyGuard.validate(url)) != nil else { continue }
+                result.append(DuplicateFile(url: url, sizeInBytes: Int64(size), created: values.creationDate,
+                                            modified: values.contentModificationDate))
+                if result.count % 500 == 0 { progress?(.init(stage: .listing, processed: result.count, total: 0)) }
+            }
+        }
+        return result
+    }
+
+    /// L'originale proposto: niente "copia"/"(1)" nel nome, poi il più vecchio, poi il percorso più corto.
+    static func ordered(_ files: [DuplicateFile]) -> [DuplicateFile] {
+        files.sorted { a, b in
+            let copyA = looksLikeCopy(a.url.lastPathComponent)
+            let copyB = looksLikeCopy(b.url.lastPathComponent)
+            if copyA != copyB { return !copyA }
+            let dateA = a.created ?? a.modified ?? .distantFuture
+            let dateB = b.created ?? b.modified ?? .distantFuture
+            if dateA != dateB { return dateA < dateB }
+            let pathA = a.url.path(percentEncoded: false)
+            let pathB = b.url.path(percentEncoded: false)
+            if pathA.count != pathB.count { return pathA.count < pathB.count }
+            return pathA < pathB
+        }
+    }
+
+    static func looksLikeCopy(_ name: String) -> Bool {
+        let base = FileClassifier.baseName(of: name).lowercased()
+        if base.range(of: #" \(\d+\)$"#, options: .regularExpression) != nil { return true }
+        if base.range(of: #"[ _-](copia|copy)( \d+)?$"#, options: .regularExpression) != nil { return true }
+        return false
+    }
+
+    static func quickHash(_ url: URL, size: Int64) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        do {
+            let head = try handle.read(upToCount: edgeBytes) ?? Data()
+            hasher.update(data: head)
+            if size > Int64(edgeBytes * 2) {
+                try handle.seek(toOffset: UInt64(size - Int64(edgeBytes)))
+                hasher.update(data: try handle.read(upToCount: edgeBytes) ?? Data())
+            } else if size > Int64(edgeBytes) {
+                hasher.update(data: try handle.readToEnd() ?? Data())
+            }
+        } catch {
+            return nil
+        }
+        return hex(hasher.finalize())
+    }
+
+    static func fullHash(_ url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        do {
+            while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
+                if Task.isCancelled { return nil }
+                hasher.update(data: chunk)
+            }
+        } catch {
+            return nil
+        }
+        return hex(hasher.finalize())
+    }
+
+    static func hex(_ digest: SHA256.Digest) -> String {
+        digest.map { String(format: "%02x", $0) }.joined()
+    }
+}

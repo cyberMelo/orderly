@@ -6,6 +6,8 @@ struct ConfirmationSheet: View {
     let plan: ExecutionPlan
     let confirmTitle: String
     var destructive = false
+    /// Nota in fondo; se assente si usa quella standard su Cestino e quarantena.
+    var note: String? = nil
     let onConfirm: () -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -39,9 +41,9 @@ struct ConfirmationSheet: View {
             .frame(minHeight: 220)
 
             Label(
-                plan.requiresAdmin
+                note ?? (plan.requiresAdmin
                     ? "Tutto è ripristinabile dalla Cronologia. I file di sistema vanno nella quarantena di Orderly e macOS ti chiederà la password."
-                    : "Tutto passa prima nel Cestino ed è ripristinabile dalla Cronologia.",
+                    : "Tutto passa prima nel Cestino ed è ripristinabile dalla Cronologia."),
                 systemImage: "arrow.uturn.backward.circle"
             )
             .font(.callout)

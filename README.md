@@ -43,6 +43,9 @@ swift run orderly-cli orphans                  # residui di app già rimosse
 swift run orderly-cli clean                    # spazio recuperabile per voce
 swift run orderly-cli clean --safe --execute   # solo voci consigliate, nel Cestino
 swift run orderly-cli snapshots                # snapshot locali di Time Machine
+swift run orderly-cli rules                    # regole di Ordina File (rules.json)
+swift run orderly-cli organize                 # anteprima dell'ordine, non tocca nulla
+swift run orderly-cli duplicates ~/Downloads   # file identici (3 stadi: dimensione, 4+4 KB, SHA-256)
 ```
 
 Le preferenze della pulizia (percorsi protetti, soglie d'età, cartella dei progetti) sono in `~/Library/Application Support/Orderly/cleaner.json`.

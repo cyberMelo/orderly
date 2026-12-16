@@ -1,0 +1,242 @@
+import AppKit
+import CoreEngine
+import Foundation
+import Observation
+
+@MainActor
+@Observable
+final class OrganizerModel {
+    enum Tab: String, CaseIterable, Identifiable {
+        case preview, rules, duplicates
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .preview: "Anteprima"
+            case .rules: "Regole"
+            case .duplicates: "Duplicati"
+            }
+        }
+    }
+
+    var tab: Tab = .preview
+
+    // MARK: Regole
+    var ruleSet = RuleSet(rules: [])
+    var rulesError: String?
+    var editingRule: OrganizerRule?
+
+    // MARK: Anteprima
+    var preview = OrganizerPreview()
+    var selected: Set<URL> = []
+    var isScanning = false
+    var pendingPlan: ExecutionPlan?
+    private var scanTask: Task<Void, Never>?
+
+    // MARK: Duplicati
+    var duplicateFolders: [URL] = {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        return ["Downloads", "Documents", "Desktop"].map { home.appending(path: $0, directoryHint: .isDirectory) }
+    }()
+    var groups: [DuplicateGroup] = []
+    /// Per ogni gruppo, il file da tenere scelto dall'utente (se diverso da quello proposto).
+    var keep: [String: URL] = [:]
+    /// Gruppi esclusi dalla pulizia.
+    var ignoredGroups: Set<String> = []
+    var isFindingDuplicates = false
+    var duplicatesSearched = false
+    var duplicateProgress: String?
+    var pendingDuplicatesPlan: ExecutionPlan?
+    private var duplicateTask: Task<Void, Never>?
+
+    var selectedProposals: [OrganizerProposal] {
+        preview.proposals.filter { selected.contains($0.id) }
+    }
+
+    var activeGroups: [DuplicateGroup] {
+        groups.filter { !ignoredGroups.contains($0.id) }
+    }
+
+    var reclaimableBytes: Int64 {
+        activeGroups.reduce(0) { $0 + $1.reclaimableBytes }
+    }
+
+    func original(of group: DuplicateGroup) -> DuplicateFile {
+        keep[group.id].flatMap { url in group.files.first { $0.url == url } } ?? group.original
+    }
+
+    // MARK: - Regole
+
+    func loadRules() {
+        do {
+            ruleSet = try RuleStore.load()
+            rulesError = nil
+        } catch {
+            rulesError = "rules.json non è valido e non è stato modificato: \(error.localizedDescription)"
+        }
+    }
+
+    func saveRules() {
+        do {
+            try RuleStore.save(ruleSet)
+            rulesError = nil
+        } catch {
+            rulesError = error.localizedDescription
+        }
+        scan()
+    }
+
+    func setEnabled(_ enabled: Bool, for rule: OrganizerRule) {
+        guard let index = ruleSet.rules.firstIndex(where: { $0.id == rule.id }) else { return }
+        ruleSet.rules[index].enabled = enabled
+        saveRules()
+    }
+
+    var sortedRules: [OrganizerRule] {
+        ruleSet.rules.sorted { ($0.priority, $0.name) < ($1.priority, $1.name) }
+    }
+
+    func newRule() {
+        let next = (ruleSet.rules.map(\.priority).max() ?? 0) + 1
+        editingRule = OrganizerRule(name: "Nuova regola", priority: next, sourceFolders: ["~/Downloads"],
+                                    conditions: [.extensions(["pdf"])], actions: [.move(to: "~/Documents/{kind}")])
+    }
+
+    func save(_ rule: OrganizerRule) {
+        if let index = ruleSet.rules.firstIndex(where: { $0.id == rule.id }) {
+            ruleSet.rules[index] = rule
+        } else {
+            ruleSet.rules.append(rule)
+        }
+        normalizePriorities()
+        saveRules()
+    }
+
+    func delete(_ rule: OrganizerRule) {
+        ruleSet.rules.removeAll { $0.id == rule.id }
+        normalizePriorities()
+        saveRules()
+    }
+
+    func move(_ rule: OrganizerRule, by offset: Int) {
+        var ordered = sortedRules
+        guard let index = ordered.firstIndex(where: { $0.id == rule.id }) else { return }
+        let target = index + offset
+        guard ordered.indices.contains(target) else { return }
+        ordered.swapAt(index, target)
+        for (position, item) in ordered.enumerated() {
+            if let original = ruleSet.rules.firstIndex(where: { $0.id == item.id }) {
+                ruleSet.rules[original].priority = position + 1
+            }
+        }
+        saveRules()
+    }
+
+    private func normalizePriorities() {
+        for (position, item) in sortedRules.enumerated() {
+            if let index = ruleSet.rules.firstIndex(where: { $0.id == item.id }) {
+                ruleSet.rules[index].priority = position + 1
+            }
+        }
+    }
+
+    func openRulesFile() {
+        NSWorkspace.shared.open([RuleStore.fileURL()], withApplicationAt: URL(filePath: "/System/Applications/TextEdit.app"),
+                                configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    // MARK: - Anteprima
+
+    func scan() {
+        scanTask?.cancel()
+        isScanning = true
+        let ruleSet = ruleSet
+        scanTask = Task {
+            let found = await Task.detached { await OrganizerScanner().preview(ruleSet) }.value
+            guard !Task.isCancelled else { return }
+            preview = found
+            selected = Set(found.proposals.map(\.id))
+            isScanning = false
+        }
+    }
+
+    func invertSelection() {
+        selected = Set(preview.proposals.map(\.id)).subtracting(selected)
+    }
+
+    func toggle(_ proposal: OrganizerProposal) {
+        if selected.contains(proposal.id) { selected.remove(proposal.id) } else { selected.insert(proposal.id) }
+    }
+
+    func prepare() {
+        let chosen = selectedProposals
+        guard !chosen.isEmpty else { return }
+        pendingPlan = OrganizerPlanner.plan(chosen)
+    }
+
+    func confirm(_ plan: ExecutionPlan, using appModel: AppModel) async {
+        pendingPlan = nil
+        await appModel.execute(plan)
+        scan()
+    }
+
+    // MARK: - Duplicati
+
+    func addDuplicateFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Aggiungi"
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls where !duplicateFolders.contains(url) {
+            duplicateFolders.append(url)
+        }
+    }
+
+    func removeDuplicateFolder(_ url: URL) {
+        duplicateFolders.removeAll { $0 == url }
+    }
+
+    func findDuplicates() {
+        duplicateTask?.cancel()
+        isFindingDuplicates = true
+        duplicateProgress = "Elenco dei file…"
+        let folders = duplicateFolders
+        duplicateTask = Task {
+            let found = await Task.detached {
+                await DuplicateFinder().find(in: folders) { progress in
+                    Task { @MainActor [weak self] in self?.duplicateProgress = progress.description }
+                }
+            }.value
+            guard !Task.isCancelled else { return }
+            groups = found
+            keep = [:]
+            ignoredGroups = []
+            isFindingDuplicates = false
+            duplicatesSearched = true
+            duplicateProgress = nil
+        }
+    }
+
+    func cancelDuplicates() {
+        duplicateTask?.cancel()
+        isFindingDuplicates = false
+        duplicateProgress = nil
+    }
+
+    func prepareDuplicates() {
+        let plan = OrganizerPlanner.duplicatesPlan(activeGroups, keeping: keep)
+        guard !plan.items.isEmpty else { return }
+        pendingDuplicatesPlan = plan
+    }
+
+    func confirmDuplicates(_ plan: ExecutionPlan, using appModel: AppModel) async {
+        pendingDuplicatesPlan = nil
+        await appModel.execute(plan)
+        let removed = Set(plan.items.map(\.source))
+        groups = groups.compactMap { group in
+            let left = group.files.filter { !removed.contains($0.url) }
+            return left.count > 1 ? DuplicateGroup(id: group.id, sizeInBytes: group.sizeInBytes, files: left) : nil
+        }
+    }
+}

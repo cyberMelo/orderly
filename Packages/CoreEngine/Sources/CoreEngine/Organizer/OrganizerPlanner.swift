@@ -1,0 +1,168 @@
+import Foundation
+
+/// Trova i file da valutare nelle cartelle delle regole (solo primo livello).
+public struct OrganizerScanner: Sendable {
+    /// Download non ancora finiti e file temporanei: mai toccati.
+    public static let partialExtensions: Set<String> = ["download", "crdownload", "part", "partial", "tmp", "opdownload", "!ut"]
+
+    public let engine: RuleEngine
+    public let safetyGuard: SafetyGuard
+    /// File modificati da meno di così vengono ignorati (potrebbero essere ancora in scrittura).
+    public let settleInterval: TimeInterval
+
+    public init(engine: RuleEngine = RuleEngine(), safetyGuard: SafetyGuard = SafetyGuard(), settleInterval: TimeInterval = 15) {
+        self.engine = engine
+        self.safetyGuard = safetyGuard
+        self.settleInterval = settleInterval
+    }
+
+    /// Valuta le regole su tutte le cartelle e risolve le collisioni.
+    public func preview(_ ruleSet: RuleSet) async -> OrganizerPreview {
+        let rules = ruleSet.activeRules
+        var seen = Set<String>()
+        var proposals: [OrganizerProposal] = []
+        for folder in folders(of: rules) {
+            if Task.isCancelled { break }
+            for file in files(in: folder) {
+                let key = SafetyGuard.canonicalPath(file.url)
+                guard seen.insert(key).inserted else { continue }
+                if let proposal = engine.evaluate(file, rules: rules) {
+                    proposals.append(proposal)
+                }
+            }
+        }
+        proposals.sort { $0.file.name.localizedStandardCompare($1.file.name) == .orderedAscending }
+        return CollisionResolver.resolve(proposals)
+    }
+
+    /// Cartelle controllate dalle regole, senza ripetizioni.
+    public func folders(of rules: [OrganizerRule]) -> [URL] {
+        var seen = Set<String>()
+        var result: [URL] = []
+        for rule in rules {
+            for path in rule.sourceFolders {
+                let url = engine.resolveFolder(path, relativeTo: nil)
+                if seen.insert(SafetyGuard.canonicalPath(url)).inserted { result.append(url) }
+            }
+        }
+        return result
+    }
+
+    /// File normali al primo livello della cartella, esclusi nascosti, download parziali e file in uso.
+    public func files(in folder: URL) -> [FileFacts] {
+        guard let children = try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
+        ) else { return [] }
+        let limit = engine.now.addingTimeInterval(-settleInterval)
+        return children.compactMap { url in
+            let name = url.lastPathComponent
+            guard !name.hasPrefix("."), !name.hasPrefix("~$"),
+                  !Self.partialExtensions.contains(url.pathExtension.lowercased()),
+                  (try? safetyGuard.validate(url)) != nil,
+                  let facts = FileFacts.read(url)
+            else { return nil }
+            if let modified = facts.modified, modified > limit { return nil }
+            return facts
+        }
+    }
+}
+
+/// Evita che due file finiscano nello stesso posto, o sopra un file esistente.
+public enum CollisionResolver {
+    /// Assegna a ogni proposta una destinazione libera (`nome (1).ext`) o la scarta se la regola dice `skip`.
+    public static func resolve(
+        _ proposals: [OrganizerProposal],
+        exists: (URL) -> Bool = FileSystem.itemExists(at:)
+    ) -> OrganizerPreview {
+        var reserved = Set<String>()
+        let sources = Set(proposals.map { key($0.file.url) })
+        var result = OrganizerPreview()
+
+        // Un posto lasciato libero da un file che si sposta non conta come libero:
+        // l'ordine di esecuzione non è garantito, quindi si resta prudenti.
+        func occupied(_ url: URL) -> Bool { reserved.contains(key(url)) || exists(url) }
+
+        for var proposal in proposals {
+            guard let destination = proposal.destination else {
+                result.proposals.append(proposal)
+                continue
+            }
+            if !occupied(destination) {
+                reserved.insert(key(destination))
+                result.proposals.append(proposal)
+                continue
+            }
+            switch proposal.onCollision {
+            case .skip:
+                let reason = reserved.contains(key(destination)) || sources.contains(key(destination))
+                    ? "Un altro file va già in \(destination.lastPathComponent)"
+                    : "Esiste già \(destination.lastPathComponent) nella destinazione"
+                result.skipped.append(OrganizerSkip(file: proposal.file, reason: reason))
+            case .renameUnique:
+                let free = FileSystem.availableURL(for: destination, exists: occupied)
+                reserved.insert(key(free))
+                proposal.outcome = .move(to: free)
+                proposal.renamedForCollision = true
+                result.proposals.append(proposal)
+            }
+        }
+        return result
+    }
+
+    /// APFS di solito non distingue le maiuscole.
+    static func key(_ url: URL) -> String {
+        SafetyGuard.canonicalPath(url).lowercased()
+    }
+}
+
+/// Trasforma proposte e duplicati in piani per il SafetyLayer.
+public enum OrganizerPlanner {
+    public static func plan(_ proposals: [OrganizerProposal]) -> ExecutionPlan {
+        let items = proposals.map { proposal -> ExecutionItem in
+            let rule = proposal.ruleNames.joined(separator: " + ")
+            switch proposal.outcome {
+            case .trash:
+                return ExecutionItem(source: proposal.file.url, action: .trash, sizeInBytes: proposal.file.sizeInBytes,
+                                     risk: .moderate, reason: "\(rule): nel Cestino")
+            case .move(let destination):
+                if proposal.isRenameOnly {
+                    return ExecutionItem(source: proposal.file.url, action: .rename(to: destination.lastPathComponent),
+                                         sizeInBytes: proposal.file.sizeInBytes,
+                                         reason: "\(rule): rinomina in \(destination.lastPathComponent)")
+                }
+                return ExecutionItem(source: proposal.file.url, action: .move(to: destination),
+                                     sizeInBytes: proposal.file.sizeInBytes,
+                                     reason: "\(rule): → \(displayPath(destination))")
+            }
+        }
+        let moved = items.filter { $0.action != .trash }.count
+        let trashed = items.count - moved
+        var parts: [String] = []
+        if moved > 0 { parts.append("\(moved) spostati o rinominati") }
+        if trashed > 0 { parts.append("\(trashed) nel Cestino") }
+        return ExecutionPlan(module: .organizer, title: "Ordina \(items.count) file",
+                             detail: parts.joined(separator: ", "), items: items)
+    }
+
+    public static func duplicatesPlan(_ groups: [DuplicateGroup], keeping keep: [String: URL] = [:]) -> ExecutionPlan {
+        var items: [ExecutionItem] = []
+        for group in groups {
+            let original = keep[group.id].flatMap { url in group.files.first { $0.url == url } } ?? group.original
+            for file in group.files where file.url != original.url {
+                items.append(ExecutionItem(source: file.url, action: .trash, sizeInBytes: file.sizeInBytes, risk: .moderate,
+                                           reason: "Copia identica di \(displayPath(original.url))"))
+            }
+        }
+        return ExecutionPlan(module: .duplicates, title: "Sposta \(items.count) duplicati nel Cestino",
+                             detail: "\(groups.count) gruppi", items: items)
+    }
+
+    /// Percorso con `~` al posto della home, per la UI.
+    public static func displayPath(_ url: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> String {
+        let path = url.path(percentEncoded: false)
+        let homePath = home.path(percentEncoded: false).hasSuffix("/") ? String(home.path(percentEncoded: false).dropLast()) : home.path(percentEncoded: false)
+        if path == homePath { return "~" }
+        if path.hasPrefix(homePath + "/") { return "~" + path.dropFirst(homePath.count) }
+        return path
+    }
+}

@@ -20,6 +20,10 @@ uso: orderly-cli <comando> [opzioni]
 
   clean [--safe] [--execute]       Mostra cosa si può pulire (con --safe solo le voci consigliate)
   snapshots                        Elenca gli snapshot locali di Time Machine
+
+  rules                            Elenca le regole di rules.json
+  organize [--execute]             Anteprima (o esecuzione) dell'ordine secondo le regole
+  duplicates <cartella>...         Cerca file identici (nessun file toccato)
 """
 
 func fail(_ message: String) -> Never {
@@ -237,6 +241,54 @@ case "snapshots":
     } catch {
         fail(error.localizedDescription)
     }
+
+case "rules":
+    do {
+        let ruleSet = try RuleStore.load()
+        print("File: \(RuleStore.fileURL().path(percentEncoded: false))")
+        for rule in ruleSet.rules.sorted(by: { $0.priority < $1.priority }) {
+            print("\n#\(rule.priority) \(rule.name)\(rule.enabled ? "" : " (disattivata)")  [\(rule.foldersSummary)]")
+            print("   Se: \(rule.conditionSummary)")
+            print("   Allora: \(rule.actionSummary)")
+        }
+    } catch {
+        fail("rules.json non valido: \(error.localizedDescription)")
+    }
+
+case "organize":
+    let execute = arguments.contains("--execute")
+    let ruleSet: RuleSet
+    do { ruleSet = try RuleStore.load() } catch { fail("rules.json non valido: \(error.localizedDescription)") }
+    let preview = await OrganizerScanner().preview(ruleSet)
+    for proposal in preview.proposals {
+        let target = proposal.destination.map { OrganizerPlanner.displayPath($0) } ?? "Cestino"
+        print("[\(proposal.ruleNames.joined(separator: " + "))] \(OrganizerPlanner.displayPath(proposal.file.url))  →  \(target)")
+    }
+    for skip in preview.skipped {
+        print("(saltato) \(OrganizerPlanner.displayPath(skip.file.url)): \(skip.reason)")
+    }
+    print("\n\(preview.proposals.count) file da sistemare, \(preview.skipped.count) saltati.")
+    if execute, !preview.proposals.isEmpty {
+        let (layer, _) = openLayer()
+        do {
+            let result = try await layer.execute(OrganizerPlanner.plan(preview.proposals))
+            print("Fatto: \(result.succeeded) file sistemati, \(result.failures.count) errori. ID operazione: \(result.batchID.uuidString)")
+        } catch {
+            fail(error.localizedDescription)
+        }
+    } else {
+        print("Nessun file toccato. Usa --execute per applicare.")
+    }
+
+case "duplicates":
+    guard !arguments.isEmpty else { fail(usage) }
+    let groups = await DuplicateFinder().find(in: arguments.map(url))
+    for group in groups {
+        print("\n\(format(group.sizeInBytes)) × \(group.files.count)  (recuperabili \(format(group.reclaimableBytes)))")
+        print("  mantieni  \(OrganizerPlanner.displayPath(group.original.url))")
+        for file in group.duplicates { print("  cestina   \(OrganizerPlanner.displayPath(file.url))") }
+    }
+    print("\n\(groups.count) gruppi, \(format(groups.reduce(0) { $0 + $1.reclaimableBytes })) recuperabili. Nessun file toccato.")
 
 case "help", "--help", "-h":
     print(usage)
