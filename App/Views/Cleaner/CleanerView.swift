@@ -4,7 +4,8 @@ import SwiftUI
 
 struct CleanerView: View {
     @Environment(AppModel.self) private var appModel
-    @State private var model = CleanerModel()
+    /// Il modello vive in AppModel: cambiando sezione risultati e selezioni restano.
+    private var model: CleanerModel { appModel.cleaner }
 
     var body: some View {
         @Bindable var model = model

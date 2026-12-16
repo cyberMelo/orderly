@@ -4,7 +4,8 @@ import SwiftUI
 
 struct OrganizerView: View {
     @Environment(AppModel.self) private var appModel
-    @State private var model = OrganizerModel()
+    /// Il modello vive in AppModel: cambiando sezione risultati e selezioni restano.
+    private var model: OrganizerModel { appModel.organizer }
 
     var body: some View {
         @Bindable var model = model
@@ -33,7 +34,7 @@ struct OrganizerView: View {
             }
         }
         .task {
-            if model.ruleSet.rules.isEmpty {
+            if !model.rulesLoaded {
                 model.loadRules()
                 model.scan()
             }
@@ -340,6 +341,7 @@ private struct RulesTab: View {
                     }
                     .buttonStyle(.glassProminent)
                     .tint(OrderlyTheme.amber)
+                    .disabled(!model.rulesEditable)
                 }
                 ForEach(model.sortedRules) { rule in
                     RuleCard(rule: rule, model: model)
@@ -388,6 +390,7 @@ private struct RuleCard: View {
                 .buttonStyle(.borderless)
             }
         }
+        .disabled(!model.rulesEditable)
         .opacity(rule.enabled ? 1 : 0.55)
         .orderlyCard()
         .contextMenu {
@@ -418,6 +421,12 @@ private struct DuplicatesTab: View {
                     } else if model.duplicatesSearched && model.groups.isEmpty {
                         ContentUnavailableView("Nessun duplicato", systemImage: "doc.on.doc",
                                                description: Text("Nelle cartelle scelte non ci sono file identici."))
+                    }
+                    if model.duplicatesSearched && !model.isFindingDuplicates && model.skippedCloudFiles > 0 {
+                        Label("\(model.skippedCloudFiles) file su iCloud non scaricati sul Mac non sono stati controllati: leggerli li avrebbe scaricati.",
+                              systemImage: "icloud")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
                     }
                     ForEach(model.groups) { group in
                         DuplicateCard(group: group, model: model)

@@ -108,7 +108,7 @@ private struct SidebarFooter: View {
                 Text(model.fullDiskAccess == .granted ? "Accesso Disco Attivo" : "Accesso Disco Limitato")
                     .font(.callout.weight(.medium))
             }
-            Text("Tutto passa dal Cestino")
+            Text("Tutto è registrato nella Cronologia")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Text("Versione \(Bundle.main.shortVersion) · Apple Silicon")

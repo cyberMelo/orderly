@@ -4,7 +4,8 @@ import SwiftUI
 
 struct UninstallerView: View {
     @Environment(AppModel.self) private var appModel
-    @State private var model = UninstallerModel()
+    /// Il modello vive in AppModel: cambiando sezione risultati e selezioni restano.
+    private var model: UninstallerModel { appModel.uninstaller }
 
     var body: some View {
         @Bindable var model = model

@@ -38,6 +38,18 @@ public struct DuplicateGroup: Sendable, Equatable, Identifiable {
     public var reclaimableBytes: Int64 { sizeInBytes * Int64(files.count - 1) }
 }
 
+/// Esito completo di una ricerca.
+public struct DuplicateSearchResult: Sendable, Equatable {
+    public let groups: [DuplicateGroup]
+    /// File su iCloud non scaricati sul Mac: non letti, per non scaricarli.
+    public let skippedCloudFiles: Int
+
+    public init(groups: [DuplicateGroup], skippedCloudFiles: Int = 0) {
+        self.groups = groups
+        self.skippedCloudFiles = skippedCloudFiles
+    }
+}
+
 /// Avanzamento della ricerca, per la UI.
 public struct DuplicateProgress: Sendable, Equatable {
     public enum Stage: Int, Sendable { case listing = 1, quickHash, fullHash }
@@ -90,8 +102,15 @@ public struct DuplicateFinder: Sendable {
         in folders: [URL],
         progress: (@Sendable (DuplicateProgress) -> Void)? = nil
     ) async -> [DuplicateGroup] {
+        await search(in: folders, progress: progress).groups
+    }
+
+    public func search(
+        in folders: [URL],
+        progress: (@Sendable (DuplicateProgress) -> Void)? = nil
+    ) async -> DuplicateSearchResult {
         // Stadio 1: per dimensione.
-        let files = list(folders, progress: progress)
+        let (files, skippedCloud) = list(folders, progress: progress)
         var bySize: [Int64: [DuplicateFile]] = [:]
         for file in files { bySize[file.sizeInBytes, default: []].append(file) }
         let sameSize = bySize.values.filter { $0.count > 1 }
@@ -101,7 +120,7 @@ public struct DuplicateFinder: Sendable {
         var quickDone = 0
         var candidates: [[DuplicateFile]] = []
         for group in sameSize {
-            if Task.isCancelled { return [] }
+            if Task.isCancelled { return DuplicateSearchResult(groups: []) }
             var byQuick: [String: [DuplicateFile]] = [:]
             for file in group {
                 if let hash = Self.quickHash(file.url, size: file.sizeInBytes) {
@@ -120,7 +139,7 @@ public struct DuplicateFinder: Sendable {
         for group in candidates {
             var byFull: [String: [DuplicateFile]] = [:]
             for file in group {
-                if Task.isCancelled { return [] }
+                if Task.isCancelled { return DuplicateSearchResult(groups: []) }
                 // File piccoli: l'hash rapido copre già tutto il contenuto.
                 if let hash = Self.fullHash(file.url) {
                     byFull[hash, default: []].append(file)
@@ -132,23 +151,26 @@ public struct DuplicateFinder: Sendable {
                 groups.append(DuplicateGroup(id: hash, sizeInBytes: same[0].sizeInBytes, files: Self.ordered(same)))
             }
         }
-        return groups.sorted { ($0.reclaimableBytes, $0.original.url.path(percentEncoded: false)) > ($1.reclaimableBytes, $1.original.url.path(percentEncoded: false)) }
+        let sorted = groups.sorted { ($0.reclaimableBytes, $0.original.url.path(percentEncoded: false)) > ($1.reclaimableBytes, $1.original.url.path(percentEncoded: false)) }
+        return DuplicateSearchResult(groups: sorted, skippedCloudFiles: skippedCloud)
     }
 
     /// Elenca i file (anche nelle sottocartelle), senza entrare nei pacchetti (.app, .photoslibrary...)
     /// e contando una sola volta i file con più collegamenti fisici.
-    func list(_ folders: [URL], progress: (@Sendable (DuplicateProgress) -> Void)?) -> [DuplicateFile] {
+    func list(_ folders: [URL], progress: (@Sendable (DuplicateProgress) -> Void)?) -> ([DuplicateFile], Int) {
         let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .creationDateKey,
-                                      .contentModificationDateKey, .fileResourceIdentifierKey]
+                                      .contentModificationDateKey, .fileResourceIdentifierKey,
+                                      .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
         var seen = Set<String>()
         var result: [DuplicateFile] = []
+        var skippedCloud = 0
         for folder in folders {
             guard let enumerator = FileManager.default.enumerator(
                 at: folder, includingPropertiesForKeys: keys,
                 options: [.skipsHiddenFiles, .skipsPackageDescendants], errorHandler: { _, _ in true }
             ) else { continue }
             for case let url as URL in enumerator {
-                if Task.isCancelled { return [] }
+                if Task.isCancelled { return ([], skippedCloud) }
                 if FileSystem.isDirectory(url), Self.isGeneratedFolder(url) {
                     enumerator.skipDescendants()
                     continue
@@ -160,13 +182,24 @@ public struct DuplicateFinder: Sendable {
                 else { continue }
                 let identity = values.fileResourceIdentifier.map { String(describing: $0) } ?? SafetyGuard.canonicalPath(url)
                 guard seen.insert(identity).inserted else { continue }
+                // Su iCloud con "Ottimizza spazio" il file può essere solo un segnaposto:
+                // leggerlo lo scaricherebbe, occupando proprio lo spazio da liberare.
+                if Self.isCloudPlaceholder(values) {
+                    skippedCloud += 1
+                    continue
+                }
                 guard (try? safetyGuard.validate(url)) != nil else { continue }
                 result.append(DuplicateFile(url: url, sizeInBytes: Int64(size), created: values.creationDate,
                                             modified: values.contentModificationDate))
                 if result.count % 500 == 0 { progress?(.init(stage: .listing, processed: result.count, total: 0)) }
             }
         }
-        return result
+        return (result, skippedCloud)
+    }
+
+    static func isCloudPlaceholder(_ values: URLResourceValues) -> Bool {
+        guard values.isUbiquitousItem == true else { return false }
+        return values.ubiquitousItemDownloadingStatus != .current
     }
 
     /// L'originale proposto: niente "copia"/"(1)" nel nome, poi il più vecchio, poi il percorso più corto.

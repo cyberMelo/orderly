@@ -283,7 +283,11 @@ case "organize":
 
 case "duplicates":
     guard !arguments.isEmpty else { fail(usage) }
-    let groups = await DuplicateFinder().find(in: arguments.map(url))
+    let search = await DuplicateFinder().search(in: arguments.map(url))
+    let groups = search.groups
+    if search.skippedCloudFiles > 0 {
+        print("\(search.skippedCloudFiles) file su iCloud non scaricati: non controllati (leggerli li scaricherebbe).")
+    }
     for group in groups {
         print("\n\(format(group.sizeInBytes)) × \(group.files.count)  (recuperabili \(format(group.reclaimableBytes)))")
         print("  mantieni  \(OrganizerPlanner.displayPath(group.original.url))")

@@ -45,6 +45,8 @@ final class OrganizerModel {
     var isFindingDuplicates = false
     var duplicatesSearched = false
     var duplicateProgress: String?
+    /// File su iCloud non scaricati, saltati per non scaricarli.
+    var skippedCloudFiles = 0
     var pendingDuplicatesPlan: ExecutionPlan?
     private var duplicateTask: Task<Void, Never>?
 
@@ -94,19 +96,40 @@ final class OrganizerModel {
 
     // MARK: - Regole
 
+    /// Contenuto di rules.json all'ultima lettura: si salva solo se il file è ancora quello.
+    private var rulesOnDisk: Data?
+
+    /// Le regole si possono modificare solo se rules.json è stato letto correttamente.
+    var rulesEditable: Bool { rulesLoaded }
+    private(set) var rulesLoaded = false
+
     func loadRules() {
         do {
             ruleSet = try RuleStore.load()
+            rulesOnDisk = RuleStore.currentData()
+            rulesLoaded = true
             rulesError = nil
         } catch {
-            rulesError = "rules.json non è valido e non è stato modificato: \(error.localizedDescription)"
+            // Mai salvare sopra un file non valido: le modifiche restano bloccate finché non viene corretto.
+            rulesLoaded = false
+            rulesOnDisk = nil
+            ruleSet = RuleSet(rules: [])
+            preview = OrganizerPreview()
+            selected = []
+            rulesError = "rules.json non è valido: correggilo (Apri rules.json) e premi Ricarica. Finché non è valido Orderly non lo modifica. Dettaglio: \(error.localizedDescription)"
         }
     }
 
     func saveRules() {
+        guard rulesLoaded else { return }
         do {
-            try RuleStore.save(ruleSet)
+            rulesOnDisk = try RuleStore.save(ruleSet, expecting: rulesOnDisk)
             rulesError = nil
+        } catch RuleStore.StoreError.changedOnDisk {
+            loadRules()
+            if rulesError == nil {
+                rulesError = RuleStore.StoreError.changedOnDisk.errorDescription
+            }
         } catch {
             rulesError = error.localizedDescription
         }
@@ -114,6 +137,7 @@ final class OrganizerModel {
     }
 
     func setEnabled(_ enabled: Bool, for rule: OrganizerRule) {
+        guard rulesLoaded else { return }
         guard let index = ruleSet.rules.firstIndex(where: { $0.id == rule.id }) else { return }
         ruleSet.rules[index].enabled = enabled
         saveRules()
@@ -147,12 +171,14 @@ final class OrganizerModel {
     }
 
     func newRule() {
+        guard rulesLoaded else { return }
         let next = (ruleSet.rules.map(\.priority).max() ?? 0) + 1
         editingRule = OrganizerRule(name: "Nuova regola", priority: next, sourceFolders: ["~/Downloads"],
                                     conditions: [.extensions(["pdf"])], actions: [.move(to: "~/Documents/{kind}")])
     }
 
     func save(_ rule: OrganizerRule) {
+        guard rulesLoaded else { return }
         if let index = ruleSet.rules.firstIndex(where: { $0.id == rule.id }) {
             ruleSet.rules[index] = rule
         } else {
@@ -163,12 +189,14 @@ final class OrganizerModel {
     }
 
     func delete(_ rule: OrganizerRule) {
+        guard rulesLoaded else { return }
         ruleSet.rules.removeAll { $0.id == rule.id }
         normalizePriorities()
         saveRules()
     }
 
     func move(_ rule: OrganizerRule, by offset: Int) {
+        guard rulesLoaded else { return }
         var ordered = sortedRules
         guard let index = ordered.firstIndex(where: { $0.id == rule.id }) else { return }
         let target = index + offset
@@ -198,6 +226,7 @@ final class OrganizerModel {
     // MARK: - Anteprima
 
     func scan() {
+        guard rulesLoaded else { return }
         scanTask?.cancel()
         isScanning = true
         let ruleSet = ruleSet
@@ -328,12 +357,13 @@ final class OrganizerModel {
         let folders = duplicateFolders
         duplicateTask = Task {
             let found = await Task.detached {
-                await DuplicateFinder().find(in: folders) { progress in
+                await DuplicateFinder().search(in: folders) { progress in
                     Task { @MainActor [weak self] in self?.duplicateProgress = progress.description }
                 }
             }.value
             guard !Task.isCancelled else { return }
-            groups = found
+            groups = found.groups
+            skippedCloudFiles = found.skippedCloudFiles
             keep = [:]
             ignoredGroups = []
             isFindingDuplicates = false
@@ -356,8 +386,10 @@ final class OrganizerModel {
 
     func confirmDuplicates(_ plan: ExecutionPlan, using appModel: AppModel) async {
         pendingDuplicatesPlan = nil
-        await appModel.execute(plan)
-        let removed = Set(plan.items.map(\.source))
+        let result = await appModel.execute(plan)
+        // Si tolgono dalla lista solo i file davvero spostati.
+        let failed = Set((result?.failures ?? []).map(\.source))
+        let removed = result == nil ? [] : Set(plan.items.map(\.source)).subtracting(failed)
         groups = groups.compactMap { group in
             let left = group.files.filter { !removed.contains($0.url) }
             return left.count > 1 ? DuplicateGroup(id: group.id, sizeInBytes: group.sizeInBytes, files: left) : nil

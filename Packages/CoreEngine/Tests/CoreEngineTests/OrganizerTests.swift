@@ -251,6 +251,29 @@ struct OrganizerTests {
     }
 }
 
+@Suite("rules.json: protezione da sovrascritture")
+struct RuleStoreSafetyTests {
+    @Test("Non salva sopra modifiche fatte a mano e tiene una copia .bak")
+    func changedOnDisk() throws {
+        let sandbox = try Sandbox()
+        _ = try RuleStore.load(home: sandbox.home)
+        let readData = try #require(RuleStore.currentData(home: sandbox.home))
+
+        // L'utente modifica il file a mano.
+        let edited = Data("{\"version\":2,\"rules\":[]}".utf8)
+        try edited.write(to: RuleStore.fileURL(home: sandbox.home))
+
+        #expect(throws: RuleStore.StoreError.changedOnDisk) {
+            try RuleStore.save(RuleSet.presets, expecting: readData, home: sandbox.home)
+        }
+        #expect(RuleStore.currentData(home: sandbox.home) == edited)
+
+        // Salvando sulla versione giusta, la precedente finisce in rules.json.bak.
+        try RuleStore.save(RuleSet.presets, expecting: edited, home: sandbox.home)
+        #expect(try Data(contentsOf: RuleStore.backupURL(home: sandbox.home)) == edited)
+    }
+}
+
 extension RuleSet {
     /// I preset generano UUID nuovi a ogni chiamata: per confrontarli si copiano gli ID.
     func withSameIDs(as other: RuleSet) -> RuleSet {

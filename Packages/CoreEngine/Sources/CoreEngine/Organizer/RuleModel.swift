@@ -358,11 +358,46 @@ public enum RuleStore {
         return migrated
     }
 
-    public static func save(_ ruleSet: RuleSet, home: URL = FileManager.default.homeDirectoryForCurrentUser) throws {
+    public enum StoreError: Error, LocalizedError, Equatable {
+        /// Il file è cambiato su disco dopo l'ultima lettura (es. modificato a mano in TextEdit).
+        case changedOnDisk
+
+        public var errorDescription: String? {
+            switch self {
+            case .changedOnDisk: "rules.json è stato modificato fuori da Orderly. L'ho ricaricato: ripeti la modifica."
+            }
+        }
+    }
+
+    public static func backupURL(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        fileURL(home: home).appendingPathExtension("bak")
+    }
+
+    /// Contenuto attuale del file su disco (`nil` se non esiste).
+    public static func currentData(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Data? {
+        try? Data(contentsOf: fileURL(home: home))
+    }
+
+    /// Salva le regole. Prima copia il file attuale in `rules.json.bak`.
+    /// Con `expecting`, rifiuta di salvare se il file su disco non è più quello letto
+    /// (così non si cancellano modifiche fatte a mano).
+    @discardableResult
+    public static func save(
+        _ ruleSet: RuleSet,
+        expecting previous: Data? = nil,
+        home: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) throws -> Data {
         let url = fileURL(home: home)
+        let current = currentData(home: home)
+        if let previous, current != previous { throw StoreError.changedOnDisk }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let current {
+            try current.write(to: backupURL(home: home), options: .atomic)
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        try encoder.encode(ruleSet).write(to: url, options: .atomic)
+        let data = try encoder.encode(ruleSet)
+        try data.write(to: url, options: .atomic)
+        return data
     }
 }

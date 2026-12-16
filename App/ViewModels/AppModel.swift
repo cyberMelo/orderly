@@ -14,6 +14,11 @@ final class AppModel {
     /// Resoconto degli elementi non spostati, mostrato in un avviso (non sparisce da solo).
     var failureReport: FailureReport?
 
+    /// Stato dei moduli: creato una volta, sopravvive ai cambi di sezione.
+    let organizer = OrganizerModel()
+    let cleaner = CleanerModel()
+    let uninstaller = UninstallerModel()
+
     struct FailureReport: Identifiable {
         let id = UUID()
         let message: String

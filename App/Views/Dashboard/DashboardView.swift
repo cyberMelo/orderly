@@ -18,9 +18,6 @@ struct DashboardView: View {
                             Image(systemName: "internaldrive")
                         }
                         .foregroundStyle(.secondary)
-                        Text("Lo spazio recuperabile comparirà qui quando i moduli di pulizia saranno pronti.")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
                     }
                     Spacer()
                 }
