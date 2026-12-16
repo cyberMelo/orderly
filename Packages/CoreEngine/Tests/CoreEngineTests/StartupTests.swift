@@ -82,7 +82,7 @@ struct StartupTests {
         let plan = try #require(StartupPlanner.plan(disabling: items))
         #expect(plan.module == .startup)
         #expect(plan.items.map(\.action) == [.trash, .trash])
-        #expect(plan.items.filter(\.requiresAdmin).map(\.source) == [daemonURL])
+        #expect(plan.items.filter(\.requiresAdmin).map { SafetyGuard.canonicalPath($0.source) } == [SafetyGuard.canonicalPath(daemonURL)])
 
         let (layer, _) = try sandbox.makeLayer()
         let result = try await layer.execute(plan)
@@ -107,5 +107,39 @@ struct StartupTests {
         #expect(items.first?.kind == .appManaged)
         #expect(items.first?.title == "Tool")
         #expect(StartupPlanner.plan(disabling: items) == nil)
+    }
+
+    @Test("Un elemento che usa `open` su un'app rimossa è un residuo")
+    func openWrapper() throws {
+        let sandbox = try Sandbox()
+        let target = "/Applications/Vendor Converter.app/Contents/MacOS/Agent.app"
+        let plist: [String: Any] = ["Label": "vendor_agent", "ProgramArguments": ["open", target], "RunAtLoad": true]
+        let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        let url = sandbox.home.appending(path: "vendor_agent.plist")
+        try data.write(to: url)
+
+        let gone = try #require(StartupScanner(locations: [], fileExists: { $0 == "open" }).item(at: url, kind: .userAgent, installed: []))
+        #expect(gone.program == target)
+        #expect(gone.isLeftover)
+        #expect(gone.title == "Vendor Converter")
+        let present = try #require(StartupScanner(locations: [], fileExists: { _ in true }).item(at: url, kind: .userAgent, installed: []))
+        #expect(!present.isLeftover)
+    }
+
+    @Test("Un plist leggibile solo da root compare comunque")
+    func unreadablePlist() throws {
+        let sandbox = try Sandbox()
+        let url = sandbox.root.appending(path: "Library/LaunchDaemons/com.vendor.updater.plist")
+        try writePlist(["Label": "com.vendor.updater"], to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path(percentEncoded: false))
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path(percentEncoded: false)) }
+        guard !FileManager.default.isReadableFile(atPath: url.path(percentEncoded: false)) else { return } // test eseguito da root
+
+        let items = scanner(sandbox).scan()
+        #expect(items.count == 1)
+        #expect(items.first?.isUnreadable == true)
+        #expect(items.first?.label == "com.vendor.updater")
+        #expect(items.first?.schedule == .unknown)
+        #expect(items.first?.canDisable == true)
     }
 }

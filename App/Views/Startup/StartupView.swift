@@ -106,6 +106,7 @@ private struct StartupRow: View {
                     if item.isLeftover { tag("Programma mancante", OrderlyTheme.green, help: "Il programma non esiste più: è un residuo, si può togliere senza problemi.") }
                     if item.kind == .systemDaemon { tag("Sistema", OrderlyTheme.coral, help: "Servizi come driver, VPN o antivirus: disattivali solo se sai a cosa servono.") }
                     if item.isRunning == true { tag("In esecuzione", OrderlyTheme.blue, help: "Il programma è attivo adesso.") }
+                    if item.isUnreadable { tag("Non leggibile", .secondary, help: "Il file è leggibile solo dall'amministratore: Orderly non sa cosa avvia.") }
                     if item.disabledInPlist { tag("Già spento", .secondary, help: "Il file stesso dice a macOS di non avviarlo.") }
                 }
                 Text(item.label)

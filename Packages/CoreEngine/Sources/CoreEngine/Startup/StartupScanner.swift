@@ -32,9 +32,12 @@ public struct StartupItem: Sendable, Identifiable, Hashable {
         case periodic
         /// Parte solo quando serve (es. quando cambia una cartella o arriva una richiesta).
         case onDemand
+        /// Il plist è leggibile solo da root.
+        case unknown
 
         public var displayName: String {
             switch self {
+            case .unknown: "Non leggibile"
             case .alwaysRunning: "Sempre attivo"
             case .atLogin: "All'avvio"
             case .periodic: "Periodico"
@@ -57,9 +60,13 @@ public struct StartupItem: Sendable, Identifiable, Hashable {
     public let disabledInPlist: Bool
     /// In esecuzione ora (noto solo per gli elementi del tuo utente).
     public var isRunning: Bool?
+    /// Il plist è leggibile solo da root: non si sa cosa avvia, ma si può comunque disattivare.
+    public let isUnreadable: Bool
 
     public init(plistURL: URL, label: String, kind: Kind, program: String?, programExists: Bool,
-                appName: String?, schedule: Schedule, disabledInPlist: Bool, isRunning: Bool? = nil) {
+                appName: String?, schedule: Schedule, disabledInPlist: Bool, isRunning: Bool? = nil,
+                isUnreadable: Bool = false) {
+        self.isUnreadable = isUnreadable
         self.plistURL = plistURL
         self.label = label
         self.kind = kind
@@ -115,7 +122,8 @@ public struct StartupScanner: Sendable {
         for location in locations {
             guard let children = try? FileManager.default.contentsOfDirectory(at: location.url, includingPropertiesForKeys: nil) else { continue }
             for url in children where url.pathExtension.lowercased() == "plist" {
-                guard var item = item(at: url, kind: location.kind, installed: installed) else { continue }
+                guard var item = item(at: url, kind: location.kind, installed: installed)
+                    ?? unreadableItem(at: url, kind: location.kind, installed: installed) else { continue }
                 if location.kind == .userAgent, let runningLabels {
                     item.isRunning = runningLabels.contains(item.label)
                 }
@@ -144,7 +152,7 @@ public struct StartupScanner: Sendable {
         guard let plist = PlistParser.dictionary(at: url) else { return nil }
         let label = (plist["Label"] as? String) ?? url.deletingPathExtension().lastPathComponent
         if Self.isApple(label) { return nil }
-        let program = (plist["Program"] as? String) ?? (plist["ProgramArguments"] as? [String])?.first
+        let program = Self.program(of: plist)
         let programExists = program.map { !$0.hasPrefix("/") || fileExists($0) } ?? true
         if let program, Self.isApple(programPath: program) { return nil }
         return StartupItem(
@@ -157,6 +165,27 @@ public struct StartupScanner: Sendable {
             schedule: Self.schedule(of: plist),
             disabledInPlist: (plist["Disabled"] as? Bool) ?? false
         )
+    }
+
+    /// Il programma avviato davvero: con `open /percorso/App.app` conta l'app aperta, non `open`.
+    static func program(of plist: [String: Any]) -> String? {
+        let arguments = (plist["ProgramArguments"] as? [String]) ?? []
+        let program = (plist["Program"] as? String) ?? arguments.first
+        if program == "open" || program == "/usr/bin/open",
+           let target = arguments.dropFirst().first(where: { $0.hasPrefix("/") }) {
+            return target
+        }
+        return program
+    }
+
+    /// Plist leggibile solo da root: si mostra comunque, con l'etichetta presa dal nome del file.
+    func unreadableItem(at url: URL, kind: StartupItem.Kind, installed: [InstalledApp]) -> StartupItem? {
+        guard !FileManager.default.isReadableFile(atPath: url.path(percentEncoded: false)) else { return nil }
+        let label = url.deletingPathExtension().lastPathComponent
+        if Self.isApple(label) { return nil }
+        return StartupItem(plistURL: url, label: label, kind: kind, program: nil, programExists: true,
+                           appName: Self.appName(label: label, program: nil, installed: installed),
+                           schedule: .unknown, disabledInPlist: false, isUnreadable: true)
     }
 
     static func isApple(_ label: String) -> Bool {
