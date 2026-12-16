@@ -124,7 +124,9 @@ public actor AuditLogger {
                    COALESCE(SUM(CASE WHEN e.operation = 'quarantine' AND e.outcome = 'succeeded'
                                      AND e.restored = 0 AND e.purged = 0 THEN e.bytes ELSE 0 END), 0),
                    COALESCE(SUM(CASE WHEN e.operation = 'quarantine' AND e.outcome = 'succeeded'
-                                     AND e.restored = 0 AND e.purged = 0 THEN 1 ELSE 0 END), 0)
+                                     AND e.restored = 0 AND e.purged = 0 THEN 1 ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN e.outcome = 'succeeded' AND e.restored = 0 AND e.purged = 0
+                                     AND e.operation != 'deletePermanently' AND e.destination IS NOT NULL THEN 1 ELSE 0 END), 0)
             FROM batches b LEFT JOIN entries e ON e.batch_id = b.id
             GROUP BY b.id ORDER BY b.created_at DESC LIMIT ?
             """,
@@ -140,9 +142,23 @@ public actor AuditLogger {
                 itemCount: Int(row.int(6)),
                 totalBytes: row.int(7),
                 quarantinedBytes: row.int(8),
-                quarantinedCount: Int(row.int(9))
+                quarantinedCount: Int(row.int(9)),
+                restorableCount: Int(row.int(10))
             )
         }
+    }
+
+    /// Spazio liberato dal momento indicato: elementi cestinati, messi in quarantena o eliminati
+    /// e non ripristinati. Gli spostamenti di Ordina File non contano.
+    public func bytesFreed(since date: Date) throws -> Int64 {
+        try query(
+            """
+            SELECT COALESCE(SUM(e.bytes), 0) FROM entries e JOIN batches b ON b.id = e.batch_id
+            WHERE b.created_at >= ? AND e.outcome = 'succeeded' AND e.restored = 0
+              AND e.operation IN ('trash', 'quarantine', 'deletePermanently')
+            """,
+            [.real(date.timeIntervalSince1970)]
+        ) { $0.int(0) }.first ?? 0
     }
 
     public func batch(id: UUID) throws -> AuditBatch? {

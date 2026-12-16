@@ -60,6 +60,16 @@ public actor SafetyLayer {
 
     public func execute(_ plan: ExecutionPlan) async throws -> BatchResult {
         try await audit.beginBatch(for: plan)
+        do {
+            return try await executeRecorded(plan)
+        } catch {
+            // Se il registro fallisce a metà, il batch non resta "in corso" per sempre.
+            try? await audit.setStatus(.partial, for: plan.id)
+            throw error
+        }
+    }
+
+    private func executeRecorded(_ plan: ExecutionPlan) async throws -> BatchResult {
         Log.safety.info("Avvio batch \(plan.id.uuidString, privacy: .public): \(plan.items.count) voci")
 
         var succeeded = 0
@@ -277,11 +287,30 @@ public actor SafetyLayer {
 
     // MARK: - Annullamento
 
+    /// Dopo aver riportato indietro un file spostato, toglie le cartelle rimaste vuote
+    /// che il batch stesso aveva creato (es. ~/Documents/Fatture/2026). Mai cartelle preesistenti o protette.
+    private func removeEmptyFolders(from folder: URL, createdSince date: Date) {
+        var current = folder
+        let fm = FileManager.default
+        for _ in 0..<6 {
+            guard (try? safetyGuard.validate(current)) != nil,
+                  let created = try? current.resourceValues(forKeys: [.creationDateKey]).creationDate,
+                  created >= date.addingTimeInterval(-2),
+                  let children = try? fm.contentsOfDirectory(atPath: current.path(percentEncoded: false)),
+                  children.allSatisfy({ $0 == ".DS_Store" })
+            else { return }
+            guard (try? fm.removeItem(at: current)) != nil else { return }
+            current = current.deletingLastPathComponent()
+        }
+    }
+
     /// Riporta indietro tutto ciò che si può: spostamenti, rinomine, elementi nel Cestino o in quarantena.
-    public func undo(batchID: UUID) async throws -> UndoResult {
-        guard try await audit.batch(id: batchID) != nil else { throw SafetyLayerError.batchNotFound(batchID) }
+    /// Con `only` ripristina solo quelle voci del batch (es. un singolo file).
+    public func undo(batchID: UUID, only entryIDs: Set<Int64>? = nil) async throws -> UndoResult {
+        guard let batch = try await audit.batch(id: batchID) else { throw SafetyLayerError.batchNotFound(batchID) }
         let entries = try await audit.entries(batchID: batchID)
             .filter { $0.outcome == .succeeded && !$0.restored }
+            .filter { entryIDs?.contains($0.id) ?? true }
         var failures: [String] = []
         for entry in entries where entry.purged {
             failures.append("\(URL(filePath: entry.source).lastPathComponent): eliminato definitivamente dalla quarantena.")
@@ -323,6 +352,9 @@ public actor SafetyLayer {
                 try FileManager.default.moveItem(at: current, to: target)
                 try await audit.markRestored(entryID: entry.id)
                 restored += 1
+                if entry.operation == .move || entry.operation == .rename {
+                    removeEmptyFolders(from: current.deletingLastPathComponent(), createdSince: batch.createdAt)
+                }
             } catch {
                 failures.append("\(original.lastPathComponent): \(error.localizedDescription)")
             }
@@ -349,13 +381,14 @@ public actor SafetyLayer {
             }
         }
 
+        let stillRestorable = try await audit.batch(id: batchID)?.restorableCount ?? 0
         let status: BatchStatus
-        if failures.isEmpty {
+        if failures.isEmpty && stillRestorable == 0 {
             status = .undone
-        } else if restored > 0 {
+        } else if restored > 0 || batch.status == .partiallyUndone {
             status = .partiallyUndone
         } else {
-            status = try await audit.batch(id: batchID)?.status ?? .failed
+            status = batch.status
         }
         try await audit.setStatus(status, for: batchID)
         Log.safety.info("Annullamento batch \(batchID.uuidString, privacy: .public): \(restored) ripristinati, \(failures.count) problemi")

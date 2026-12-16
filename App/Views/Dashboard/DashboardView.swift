@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Panoramica (prima versione): spazio disco reale. Le azioni consigliate arrivano con i moduli.
+/// Panoramica: spazio disco, azioni consigliate di oggi e protezione Cestino/Cronologia.
 struct DashboardView: View {
+    @Environment(AppModel.self) private var model
     @State private var disk = DiskSnapshot.current()
 
     var body: some View {
@@ -18,18 +19,114 @@ struct DashboardView: View {
                             Image(systemName: "internaldrive")
                         }
                         .foregroundStyle(.secondary)
+                        if model.freedThisWeek > 0 {
+                            Label {
+                                Text("\(ByteCountFormatter.string(fromByteCount: model.freedThisWeek, countStyle: .file)) liberati questa settimana")
+                                    .monospacedDigit()
+                            } icon: {
+                                Image(systemName: "leaf")
+                            }
+                            .foregroundStyle(OrderlyTheme.green)
+                        }
                     }
                     Spacer()
                 }
                 .orderlyCard()
 
-                Label("Tutto passa prima nel Cestino ed è ripristinabile dalla Cronologia.", systemImage: "arrow.uturn.backward.circle")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Azioni consigliate oggi").font(.title3.bold())
+                    VStack(spacing: 0) {
+                        ActionRow(
+                            icon: "folder.badge.gearshape", color: OrderlyTheme.amber,
+                            title: organizeTitle, buttonTitle: "Rivedi e ordina",
+                            busy: model.organizer.isScanning, enabled: model.filesToOrganize > 0
+                        ) { model.selection = .organizer }
+                        Divider()
+                        ActionRow(
+                            icon: "sparkles", color: OrderlyTheme.green,
+                            title: cleanTitle, buttonTitle: "Scegli cosa pulire",
+                            busy: model.cleaner.isScanning, enabled: model.recommendedCleanupBytes > 0
+                        ) { model.selection = .cleaner }
+                        Divider()
+                        ActionRow(
+                            icon: "trash.square", color: OrderlyTheme.coral,
+                            title: orphanTitle, buttonTitle: "Ispeziona residui",
+                            busy: model.uninstaller.isScanningOrphans, enabled: model.orphanCount > 0
+                        ) {
+                            model.uninstaller.tab = .orphans
+                            model.selection = .uninstaller
+                        }
+                    }
+                    .orderlyCard()
+                }
+
+                HStack {
+                    Label("Ogni azione passa dal Cestino o dalla quarantena ed è registrata: puoi annullarla dalla Cronologia.",
+                          systemImage: "arrow.uturn.backward.circle")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Apri Cronologia →") { model.selection = .history }
+                        .buttonStyle(.borderless)
+                }
+                .padding(.horizontal, 4)
             }
             .padding(24)
         }
         .onAppear { disk = DiskSnapshot.current() }
+    }
+
+    private var organizeTitle: String {
+        if model.organizer.isScanning && model.filesToOrganize == 0 { return "Controllo Download e Scrivania…" }
+        switch model.filesToOrganize {
+        case 0: return "Download e Scrivania sono in ordine"
+        case 1: return "1 file da sistemare in Download e Scrivania"
+        default: return "\(model.filesToOrganize) file da sistemare in Download e Scrivania"
+        }
+    }
+
+    private var cleanTitle: String {
+        if model.cleaner.isScanning && model.recommendedCleanupBytes == 0 { return "Calcolo dello spazio recuperabile…" }
+        let bytes = model.recommendedCleanupBytes
+        return bytes > 0
+            ? "\(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)) di file inutili sicuri da liberare"
+            : "Niente di sicuro da pulire per ora"
+    }
+
+    private var orphanTitle: String {
+        if model.uninstaller.isScanningOrphans && model.orphanCount == 0 { return "Cerco residui di app rimosse…" }
+        switch model.orphanCount {
+        case 0: return "Nessun residuo di app già rimosse"
+        case 1: return "1 cartella dimenticata da un'app già rimossa"
+        default: return "\(model.orphanCount) cartelle dimenticate da app già rimosse"
+        }
+    }
+}
+
+private struct ActionRow: View {
+    let icon: String
+    let color: Color
+    let title: String
+    let buttonTitle: String
+    let busy: Bool
+    let enabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.title3)
+                .foregroundStyle(color)
+                .frame(width: 28)
+                .accessibilityHidden(true)
+            Text(title).font(.body)
+            if busy { ProgressView().controlSize(.small) }
+            Spacer()
+            Button(buttonTitle, action: action)
+                .buttonStyle(.glass)
+                .disabled(!enabled)
+        }
+        .padding(.vertical, 10)
     }
 }
 

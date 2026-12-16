@@ -1,14 +1,14 @@
 import SwiftUI
 
-/// Conferma non invasiva in basso a destra.
+/// Conferma non invasiva in basso a destra. Gli errori invece restano in un avviso (RootView).
 struct ToastOverlay: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        if let message = model.toast ?? model.lastError {
+        if let message = model.toast {
             HStack(spacing: 8) {
-                Image(systemName: model.toast != nil ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .foregroundStyle(model.toast != nil ? OrderlyTheme.green : OrderlyTheme.amber)
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(OrderlyTheme.green)
                 Text(message).font(.callout)
             }
             .padding(.horizontal, 14)
@@ -20,7 +20,6 @@ struct ToastOverlay: View {
                 try? await Task.sleep(for: .seconds(4))
                 withAnimation {
                     model.toast = nil
-                    model.lastError = nil
                 }
             }
         }

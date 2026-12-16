@@ -9,6 +9,8 @@ final class AppModel {
     var selection: SidebarSection? = .overview
     var fullDiskAccess: FullDiskAccessStatus = .unknown
     var history: [AuditBatch] = []
+    /// Spazio liberato nella settimana corrente (Cestino, quarantena, eliminazioni non ripristinate).
+    var freedThisWeek: Int64 = 0
     var lastError: String?
     var toast: String?
     /// Resoconto degli elementi non spostati, mostrato in un avviso (non sparisce da solo).
@@ -32,8 +34,17 @@ final class AppModel {
     private var audit: AuditLogger?
     private var safetyLayer: SafetyLayer?
 
+    private var started = false
+
     func start() async {
+        guard !started else { return }
+        started = true
         refreshFullDiskAccess()
+        // Scansioni in sola lettura per Panoramica, badge e Menu Bar.
+        organizer.loadRules()
+        organizer.scan()
+        cleaner.scan()
+        Task { await uninstaller.scanOrphans() }
         do {
             let audit = try AuditLogger(databaseURL: OrderlyPaths.auditDatabase())
             self.audit = audit
@@ -43,6 +54,24 @@ final class AppModel {
             lastError = error.localizedDescription
         }
     }
+
+    // MARK: - Riepiloghi per Panoramica, badge e Menu Bar
+
+    /// File che le regole sistemerebbero (selezione predefinita, un file conta una volta).
+    var filesToOrganize: Int {
+        organizer.preview.defaultSelection(rules: organizer.ruleSet.rules).count
+    }
+
+    /// Spazio delle voci consigliate della Pulizia Disco.
+    var recommendedCleanupBytes: Int64 {
+        let ids = CleanerPlanner.recommended(cleaner.results)
+        return cleaner.results.filter { ids.contains($0.id) }.reduce(0) { $0 + $1.sizeInBytes }
+    }
+
+    var orphanCount: Int { uninstaller.orphans.count }
+
+    /// Elementi in quarantena non ancora eliminati.
+    var quarantinedItems: Int { history.reduce(0) { $0 + $1.quarantinedCount } }
 
     func refreshFullDiskAccess() {
         fullDiskAccess = FullDiskAccessChecker().check()
@@ -60,6 +89,8 @@ final class AppModel {
         guard let audit else { return }
         do {
             history = try await audit.batches()
+            let weekStart = Calendar.current.dateInterval(of: .weekOfYear, for: .now)?.start ?? .now.addingTimeInterval(-7 * 86_400)
+            freedThisWeek = try await audit.bytesFreed(since: weekStart)
         } catch {
             lastError = error.localizedDescription
         }
@@ -136,18 +167,31 @@ final class AppModel {
         await loadHistory()
     }
 
-    func undo(_ batch: AuditBatch) async {
+    /// Annulla un batch, o solo alcune sue voci (es. un singolo file).
+    func undo(_ batch: AuditBatch, only entryIDs: Set<Int64>? = nil) async {
         guard let safetyLayer else { return }
         do {
-            let result = try await safetyLayer.undo(batchID: batch.id)
+            let result = try await safetyLayer.undo(batchID: batch.id, only: entryIDs)
             if result.failures.isEmpty {
-                toast = "Ripristinati \(result.restored) elementi"
+                toast = result.restored == 1 ? "Ripristinato 1 elemento" : "Ripristinati \(result.restored) elementi"
             } else {
-                toast = "Ripristinati \(result.restored) elementi, \(result.failures.count) non ripristinabili"
+                // Gli errori restano visibili con il motivo, non in un toast che sparisce.
+                let lines = result.failures.prefix(8).map { "• \($0)" }
+                var message = "\(result.restored) ripristinati, \(result.failures.count) no:\n" + lines.joined(separator: "\n")
+                if result.failures.count > 8 { message += "\n…e altri \(result.failures.count - 8)" }
+                failureReport = FailureReport(message: message, needsAppManagement: false)
             }
+        } catch PrivilegedError.cancelledByUser {
+            toast = nil
         } catch {
             lastError = error.localizedDescription
         }
         await loadHistory()
+    }
+
+    /// Le singole voci di un batch, per il dettaglio in Cronologia.
+    func entries(of batch: AuditBatch) async -> [AuditEntry] {
+        guard let audit else { return [] }
+        return (try? await audit.entries(batchID: batch.id)) ?? []
     }
 }

@@ -38,6 +38,11 @@ public struct AuditEntry: Sendable, Identifiable, Equatable {
     public let restored: Bool
     /// Eliminato definitivamente svuotando la quarantena.
     public let purged: Bool
+
+    /// Si può ancora riportare dov'era.
+    public var isRestorable: Bool {
+        outcome == .succeeded && !restored && !purged && operation != .deletePermanently && destination != nil
+    }
 }
 
 /// Un gruppo di operazioni confermate insieme dall'utente.
@@ -53,4 +58,8 @@ public struct AuditBatch: Sendable, Identifiable, Equatable {
     /// Elementi ancora nella quarantena di Orderly (non ripristinati né eliminati).
     public let quarantinedBytes: Int64
     public let quarantinedCount: Int
+    /// Elementi che "Annulla e ripristina" può ancora riportare indietro.
+    public let restorableCount: Int
+
+    public var isRestorable: Bool { restorableCount > 0 }
 }

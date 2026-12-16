@@ -202,4 +202,33 @@ struct SafetyLayerTests {
         #expect(result.failures.count == 1)
         #expect(FileSystem.itemExists(at: file))
     }
+
+    @Test("Ripristino di un solo file e pulizia delle cartelle create dal batch")
+    func undoSingleEntry() async throws {
+        let sandbox = try Sandbox()
+        let (layer, audit) = try sandbox.makeLayer()
+        let a = try sandbox.file("Downloads/a.pdf", contents: "a")
+        let b = try sandbox.file("Downloads/b.pdf", contents: "b")
+        let plan = ExecutionPlan(module: .organizer, title: "Due file", items: [
+            ExecutionItem(source: a, action: .move(to: sandbox.home.appending(path: "Documents/Nuova/2026/a.pdf")), reason: "test"),
+            ExecutionItem(source: b, action: .move(to: sandbox.home.appending(path: "Documents/Altra/b.pdf")), reason: "test"),
+        ])
+        _ = try await layer.execute(plan)
+        #expect(try await audit.batch(id: plan.id)?.restorableCount == 2)
+
+        let entryA = try #require(try await audit.entries(batchID: plan.id).first { $0.source.hasSuffix("/a.pdf") })
+        let first = try await layer.undo(batchID: plan.id, only: [entryA.id])
+        #expect(first.restored == 1)
+        #expect(first.status == .partiallyUndone)
+        #expect(try sandbox.read(a) == "a")
+        // Le cartelle create per a.pdf e rimaste vuote non ci sono più; Documents sì.
+        #expect(!FileSystem.itemExists(at: sandbox.home.appending(path: "Documents/Nuova")))
+        #expect(FileSystem.itemExists(at: sandbox.home.appending(path: "Documents")))
+        #expect(FileSystem.itemExists(at: sandbox.home.appending(path: "Documents/Altra/b.pdf")))
+        #expect(try await audit.batch(id: plan.id)?.restorableCount == 1)
+
+        let rest = try await layer.undo(batchID: plan.id)
+        #expect(rest.status == .undone)
+        #expect(try await audit.batch(id: plan.id)?.isRestorable == false)
+    }
 }

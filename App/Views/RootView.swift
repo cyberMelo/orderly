@@ -38,6 +38,14 @@ struct RootView: View {
         } message: { report in
             Text(report.message)
         }
+        .alert(
+            "Qualcosa non è andato",
+            isPresented: Binding(get: { model.lastError != nil }, set: { if !$0 { model.lastError = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(model.lastError ?? "")
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refreshFullDiskAccess()
         }
@@ -63,12 +71,13 @@ private struct Sidebar: View {
         List(selection: $selection) {
             Section("Generale") { row(.overview) }
             Section("Strumenti") {
-                row(.organizer)
-                row(.cleaner)
-                row(.uninstaller)
+                row(.organizer, badge: model.filesToOrganize > 0 ? "\(model.filesToOrganize)" : nil, tint: OrderlyTheme.amber)
+                row(.cleaner, badge: model.recommendedCleanupBytes > 0 ? ByteCountFormatter.string(fromByteCount: model.recommendedCleanupBytes, countStyle: .file) : nil, tint: OrderlyTheme.green)
+                row(.uninstaller, badge: model.orphanCount > 0 ? "\(model.orphanCount)" : nil, tint: OrderlyTheme.coral)
             }
             Section("Sicurezza") {
-                row(.history, badge: model.history.count)
+                // Solo qualcosa da fare: elementi in quarantena da svuotare.
+                row(.history, badge: model.quarantinedItems > 0 ? "\(model.quarantinedItems)" : nil, tint: OrderlyTheme.purple)
             }
         }
         .listStyle(.sidebar)
@@ -89,9 +98,9 @@ private struct Sidebar: View {
     /// Il `.tag` deve essere l'ultimo modificatore della riga: se un `.badge`
     /// viene applicato dopo, la List della sidebar non riconosce più la riga
     /// come selezionabile.
-    private func row(_ section: SidebarSection, badge: Int = 0) -> some View {
+    private func row(_ section: SidebarSection, badge: String? = nil, tint: Color = .secondary) -> some View {
         Label(section.title, systemImage: section.systemImage)
-            .badge(badge)
+            .badge(badge.map { Text($0).foregroundStyle(tint) })
             .tag(section)
     }
 }
