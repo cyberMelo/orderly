@@ -226,6 +226,13 @@ final class AppModel {
         }
     }
 
+    /// File riportati indietro dalla Cronologia (percorsi canonici): l'automatismo non li tocca.
+    func restoredSources() async -> Set<String> {
+        guard let audit else { return [] }
+        let paths = (try? await audit.restoredSources()) ?? []
+        return Set(paths.map { SafetyGuard.canonicalPath(URL(filePath: $0)) })
+    }
+
     /// Le singole voci di un batch, per il dettaglio in Cronologia.
     func entries(of batch: AuditBatch) async -> [AuditEntry] {
         guard let audit else { return [] }

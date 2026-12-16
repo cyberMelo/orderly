@@ -40,7 +40,7 @@ Poi in **Impostazioni di Sistema › Privacy e sicurezza › Accesso completo al
 
 ## Monitoraggio (barra dei menu)
 
-- **Monitoraggio Download**: qualche secondo dopo l'arrivo di un file, Orderly applica da solo le regole attive e preselezionate che **spostano o rinominano** (mai quelle che mandano nel Cestino, come "File vecchi" o "Vecchi installer"). Ignora i download in corso (`.download`, `.crdownload`, `.part`, `.tmp`, `.opdownload`) e i file modificati negli ultimi secondi. Ogni spostamento è nella Cronologia, con una notifica.
+- **Monitoraggio Download**: qualche secondo dopo l'arrivo di un **nuovo** file (non quelli già presenti quando lo accendi), Orderly applica da solo le regole attive e preselezionate che **spostano o rinominano** (mai quelle che mandano nel Cestino, come "File vecchi" o "Vecchi installer"). Ignora i download in corso (`.download`, `.crdownload`, `.part`, `.tmp`, `.opdownload`) e i file modificati negli ultimi secondi. Ogni spostamento è nella Cronologia, con una notifica. Un file ripristinato dalla Cronologia, o a cui hai tolto la spunta in Anteprima, non viene più spostato in automatico.
 - **Rileva app cestinate**: quando trascini un'app nel Cestino, una notifica dice quanti file collegati restano; cliccandola si apre Disinstalla App con quei file.
 - **Apri Orderly all'accesso**: il monitoraggio funziona solo con Orderly aperta (anche solo nella barra dei menu).
 

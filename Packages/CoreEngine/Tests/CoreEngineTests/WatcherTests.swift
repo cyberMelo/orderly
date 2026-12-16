@@ -30,7 +30,7 @@ struct WatcherTests {
         let scanner = OrganizerScanner(engine: RuleEngine(home: sandbox.home), safetyGuard: sandbox.safetyGuard)
         let preview = await scanner.preview(rules)
         let plan = try #require(AutoOrganizer.plan(preview, rules: rules))
-        #expect(plan.items.map(\.source) == [invoice])
+        #expect(plan.items.map { SafetyGuard.canonicalPath($0.source) } == [SafetyGuard.canonicalPath(invoice)])
         #expect(plan.items.allSatisfy { $0.action != .trash })
     }
 
@@ -62,5 +62,35 @@ struct WatcherTests {
         let detector = TrashedAppDetector(trash: sandbox.home.appending(path: ".Trash"))
         #expect(detector.apps(addedSince: .distantPast).map(\.bundleIdentifier) == ["com.esempio.prova"])
         #expect(detector.apps(addedSince: .now.addingTimeInterval(60)).isEmpty)
+    }
+
+    @Test("Piano automatico: solo file nuovi, mai quelli esclusi (es. ripristinati dalla Cronologia)")
+    func automaticPlanFilters() throws {
+        let rules = AutoOrganizer.automaticRules(RuleSet.presets)
+        let ruleID = try #require(rules.rules.first { $0.name == "Archivi compressi" }).id
+        let start = Date.now
+        func proposal(_ name: String, added: Date) -> OrganizerProposal {
+            let url = URL(filePath: "/u/Downloads/\(name)")
+            return OrganizerProposal(file: FileFacts(url: url, added: added), ruleIDs: [ruleID], ruleNames: ["Archivi compressi"],
+                                     outcome: .move(to: URL(filePath: "/u/Downloads/Archivi/\(name)")))
+        }
+        let preview = OrganizerPreview(proposals: [
+            proposal("vecchio.zip", added: start.addingTimeInterval(-60)),
+            proposal("nuovo.zip", added: start.addingTimeInterval(5)),
+            proposal("ripristinato.zip", added: start.addingTimeInterval(5)),
+        ])
+        let plan = try #require(AutoOrganizer.plan(preview, rules: rules, onlyAddedAfter: start,
+                                                   excluding: [SafetyGuard.canonicalPath(URL(filePath: "/u/Downloads/ripristinato.zip"))]))
+        #expect(plan.items.map(\.source.lastPathComponent) == ["nuovo.zip"])
+    }
+
+    @Test("Lo scanner conta i file ancora in scrittura")
+    func waitingFiles() async throws {
+        let sandbox = try Sandbox()
+        try sandbox.file("Downloads/appena.zip", contents: "x")
+        let scanner = OrganizerScanner(engine: RuleEngine(home: sandbox.home), safetyGuard: sandbox.safetyGuard)
+        let preview = await scanner.preview(AutoOrganizer.automaticRules(RuleSet.presets))
+        #expect(preview.proposals.isEmpty)
+        #expect(preview.waitingFiles == 1)
     }
 }

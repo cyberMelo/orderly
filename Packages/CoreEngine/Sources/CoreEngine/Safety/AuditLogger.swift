@@ -161,6 +161,12 @@ public actor AuditLogger {
         ) { $0.int(0) }.first ?? 0
     }
 
+    /// Percorsi originali dei file riportati indietro dalla Cronologia:
+    /// l'ordine automatico non deve spostarli di nuovo.
+    public func restoredSources() throws -> Set<String> {
+        Set(try query("SELECT DISTINCT source FROM entries WHERE restored = 1", []) { $0.text(0) ?? "" })
+    }
+
     public func batch(id: UUID) throws -> AuditBatch? {
         try batches(limit: Int.max).first { $0.id == id }
     }

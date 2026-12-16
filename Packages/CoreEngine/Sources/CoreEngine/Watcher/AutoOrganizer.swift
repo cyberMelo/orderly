@@ -24,8 +24,20 @@ public enum AutoOrganizer {
     }
 
     /// Il piano automatico per un'anteprima calcolata con `automaticRules`. `nil` se non c'è nulla da fare.
-    public static func plan(_ preview: OrganizerPreview, rules: RuleSet) -> ExecutionPlan? {
-        let chosen = preview.defaultSelection(rules: rules.rules).filter { $0.outcome != .trash }
+    /// - Parameters:
+    ///   - onlyAddedAfter: solo i file arrivati dopo questa data (quelli già presenti si ordinano a mano).
+    ///   - excluding: percorsi canonici da non toccare mai (ripristinati dalla Cronologia, tolti a mano in Anteprima).
+    public static func plan(
+        _ preview: OrganizerPreview,
+        rules: RuleSet,
+        onlyAddedAfter start: Date? = nil,
+        excluding excluded: Set<String> = []
+    ) -> ExecutionPlan? {
+        let chosen = preview.defaultSelection(rules: rules.rules).filter { proposal in
+            guard proposal.outcome != .trash else { return false }
+            if let start, (proposal.file.added ?? proposal.file.created ?? .distantPast) <= start { return false }
+            return !excluded.contains(SafetyGuard.canonicalPath(proposal.file.url))
+        }
         guard !chosen.isEmpty else { return nil }
         let resolved = CollisionResolver.resolve(chosen).proposals
         guard !resolved.isEmpty else { return nil }

@@ -21,9 +21,12 @@ public struct OrganizerScanner: Sendable {
         let rules = ruleSet.activeRules
         var seen = Set<String>()
         var proposals: [OrganizerProposal] = []
+        var waiting = 0
         for folder in folders(of: rules) {
             if Task.isCancelled { break }
-            for file in files(in: folder) {
+            let (ready, recent) = filesAndRecent(in: folder)
+            waiting += recent
+            for file in ready {
                 let key = SafetyGuard.canonicalPath(file.url)
                 guard seen.insert(key).inserted else { continue }
                 guard let proposal = engine.evaluate(file, rules: rules) else { continue }
@@ -38,7 +41,9 @@ public struct OrganizerScanner: Sendable {
             }
         }
         proposals.sort { $0.file.name.localizedStandardCompare($1.file.name) == .orderedAscending }
-        return CollisionResolver.resolve(proposals)
+        var preview = CollisionResolver.resolve(proposals)
+        preview.waitingFiles = waiting
+        return preview
     }
 
     /// Cartelle controllate dalle regole, senza ripetizioni.
@@ -56,20 +61,30 @@ public struct OrganizerScanner: Sendable {
 
     /// File normali al primo livello della cartella, esclusi nascosti, download parziali e file in uso.
     public func files(in folder: URL) -> [FileFacts] {
+        filesAndRecent(in: folder).ready
+    }
+
+    /// File pronti e numero di file modificati da troppo poco.
+    func filesAndRecent(in folder: URL) -> (ready: [FileFacts], recent: Int) {
         guard let children = try? FileManager.default.contentsOfDirectory(
             at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
-        ) else { return [] }
+        ) else { return ([], 0) }
         let limit = engine.now.addingTimeInterval(-settleInterval)
-        return children.compactMap { url in
+        var recent = 0
+        let ready = children.compactMap { url -> FileFacts? in
             let name = url.lastPathComponent
             guard !name.hasPrefix("."), !name.hasPrefix("~$"),
                   !Self.partialExtensions.contains(url.pathExtension.lowercased()),
                   (try? safetyGuard.validate(url)) != nil,
                   let facts = FileFacts.read(url)
             else { return nil }
-            if let modified = facts.modified, modified > limit { return nil }
+            if let modified = facts.modified, modified > limit {
+                recent += 1
+                return nil
+            }
             return facts
         }
+        return (ready, recent)
     }
 }
 

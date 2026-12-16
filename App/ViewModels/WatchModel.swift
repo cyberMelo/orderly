@@ -54,6 +54,7 @@ final class WatchModel {
     private var notifiedApps = Set<URL>()
     private var trashCheckedSince = Date.now
     private var organizing = false
+    private var downloadsSince = Date.now
 
     private let home = FileManager.default.homeDirectoryForCurrentUser
 
@@ -72,9 +73,9 @@ final class WatchModel {
             }
             if watcher.start() {
                 downloadsWatcher = watcher
+                // Solo i file che arrivano da adesso: quelli già presenti si ordinano a mano, con l'anteprima.
+                downloadsSince = .now
                 Task { await requestNotifications() }
-                // Primo giro subito: sistema ciò che è arrivato mentre il monitoraggio era spento.
-                watcher.recheck(after: 1)
             } else {
                 problem = "Non riesco a osservare Download: controlla l'Accesso completo al disco."
             }
@@ -115,9 +116,16 @@ final class WatchModel {
         let rules = AutoOrganizer.automaticRules(appModel.organizer.ruleSet)
         guard !rules.rules.isEmpty, appModel.organizer.rulesLoaded else { return }
         let preview = await Task.detached { await OrganizerScanner().preview(rules) }.value
-        // I file appena arrivati vengono ignorati finché non sono fermi: si ricontrolla tra poco.
-        downloadsWatcher?.recheck(after: 20)
-        guard let plan = AutoOrganizer.plan(preview, rules: rules) else { return }
+        // File ancora in scrittura: si ricontrolla tra poco, solo se ce ne sono.
+        if preview.waitingFiles > 0 { downloadsWatcher?.recheck(after: 20) }
+        // Mai toccare i file ripristinati dalla Cronologia o tolti a mano dall'Anteprima.
+        var excluded = await appModel.restoredSources()
+        let organizer = appModel.organizer
+        for proposal in organizer.preview.proposals
+        where !organizer.selected.contains(proposal.id) && organizer.alternatives(to: proposal).allSatisfy({ !organizer.selected.contains($0.id) }) {
+            excluded.insert(SafetyGuard.canonicalPath(proposal.file.url))
+        }
+        guard let plan = AutoOrganizer.plan(preview, rules: rules, onlyAddedAfter: downloadsSince, excluding: excluded) else { return }
         guard let result = await appModel.execute(plan, quiet: true), result.succeeded > 0 else { return }
         let count = result.succeeded
         NotificationManager.shared.post(

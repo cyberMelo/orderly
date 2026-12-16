@@ -55,10 +55,13 @@ public struct OrganizerSkip: Sendable, Equatable {
 public struct OrganizerPreview: Sendable, Equatable {
     public var proposals: [OrganizerProposal]
     public var skipped: [OrganizerSkip]
+    /// File ignorati perché modificati da pochi secondi (forse ancora in scrittura).
+    public var waitingFiles: Int
 
-    public init(proposals: [OrganizerProposal] = [], skipped: [OrganizerSkip] = []) {
+    public init(proposals: [OrganizerProposal] = [], skipped: [OrganizerSkip] = [], waitingFiles: Int = 0) {
         self.proposals = proposals
         self.skipped = skipped
+        self.waitingFiles = waitingFiles
     }
 
     /// Le proposte selezionate all'inizio: quelle delle regole preselezionate, al massimo una per file.
