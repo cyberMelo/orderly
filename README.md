@@ -26,6 +26,24 @@ open build/Build/Products/Debug/Orderly.app
 
 Poi in **Impostazioni di Sistema › Privacy e sicurezza › Accesso completo al disco** aggiungi Orderly. Grazie al certificato stabile il permesso resta valido tra una build e l'altra.
 
+### Certificato di firma, in breve
+
+`create-signing-certificate.sh` crea nel Portachiavi di login un certificato self-signed "Orderly Local Signing" per la firma del codice. Alla prima build macOS chiede la password per usare la chiave: rispondi **Consenti sempre**, così non la chiede più. Per farlo a mano: Accesso Portachiavi › Assistente Certificato › Crea un certificato, nome "Orderly Local Signing", tipo "Firma del codice". Il certificato e la chiave non vanno mai nel repository.
+
+## Uso quotidiano
+
+- **Panoramica**: spazio disco e azioni consigliate (file da ordinare, spazio sicuro da liberare, residui di app).
+- **Ordina File**: anteprima Da → A secondo le regole di `~/Library/Application Support/Orderly/rules.json`, regole modificabili, ricerca duplicati in 3 stadi (i file iCloud non scaricati vengono saltati).
+- **Pulizia Disco** e **Disinstalla App**: sempre con anteprima e conferma.
+- **Cronologia**: ogni operazione con i suoi file; si annulla tutta o un file alla volta.
+- **Barra dei menu**: riepilogo, scorciatoie e interruttori del monitoraggio.
+
+## Monitoraggio (barra dei menu)
+
+- **Monitoraggio Download**: qualche secondo dopo l'arrivo di un file, Orderly applica da solo le regole attive e preselezionate che **spostano o rinominano** (mai quelle che mandano nel Cestino, come "File vecchi" o "Vecchi installer"). Ignora i download in corso (`.download`, `.crdownload`, `.part`, `.tmp`, `.opdownload`) e i file modificati negli ultimi secondi. Ogni spostamento è nella Cronologia, con una notifica.
+- **Rileva app cestinate**: quando trascini un'app nel Cestino, una notifica dice quanti file collegati restano; cliccandola si apre Disinstalla App con quei file.
+- **Apri Orderly all'accesso**: il monitoraggio funziona solo con Orderly aperta (anche solo nella barra dei menu).
+
 ## Riga di comando
 
 ```bash
@@ -82,6 +100,7 @@ scripts/                     build, test, certificato
 1. ✅ Fondamenta e sicurezza (+ scheletro dell'interfaccia)
 2. ✅ Disinstalla App (app installate con residui, residui orfani)
 3. ✅ Pulizia Disco (cache, log, installer, allegati Mail, backup iOS, snapshot, strumenti sviluppatore)
-4. Ordina File e Duplicati
-5. Interfaccia completa e Menu Bar
-6. Monitoraggio cartelle e rifinitura
+4. ✅ Ordina File e Duplicati
+5. ✅ Interfaccia completa e Menu Bar
+6. ✅ Monitoraggio cartelle e rifinitura
+7. Programmi all'avvio (in programma)

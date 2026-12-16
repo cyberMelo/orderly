@@ -81,6 +81,21 @@ final class UninstallerModel {
         }
     }
 
+    /// Da una notifica: mostra i file rimasti di un'app già cestinata.
+    func showTrashedApp(at url: URL) {
+        guard let app = PlistParser.app(at: url) else { return }
+        tab = .apps
+        if !apps.contains(where: { $0.id == app.id }) { apps.insert(app, at: 0) }
+        searchText = ""
+        select(app)
+    }
+
+    /// L'app è già nel Cestino: si tolgono solo i file collegati.
+    func isInTrash(_ app: InstalledApp) -> Bool {
+        let trash = SafetyGuard.canonicalPath(FileManager.default.homeDirectoryForCurrentUser.appending(path: ".Trash"))
+        return SafetyGuard.path(SafetyGuard.canonicalPath(app.url), isInside: trash)
+    }
+
     func scanOrphans() async {
         guard !isScanningOrphans else { return }
         isScanningOrphans = true
@@ -96,7 +111,8 @@ final class UninstallerModel {
     func prepareUninstall() {
         guard let app = selectedApp else { return }
         do {
-            pendingPlan = try planner.plan(for: app, leftovers: leftovers.filter { selectedLeftovers.contains($0.id) })
+            pendingPlan = try planner.plan(for: app, leftovers: leftovers.filter { selectedLeftovers.contains($0.id) },
+                                           includeApp: !isInTrash(app))
         } catch {
             planError = error.localizedDescription
         }
@@ -112,7 +128,7 @@ final class UninstallerModel {
     /// quindi non va riletto da lì (era il motivo per cui la conferma non faceva nulla).
     func confirm(_ plan: ExecutionPlan, using appModel: AppModel) async {
         pendingPlan = nil
-        if plan.module == .uninstaller, let app = selectedApp, RunningApps.isRunning(bundleIdentifier: app.bundleIdentifier) {
+        if plan.module == .uninstaller, let app = selectedApp, !isInTrash(app), RunningApps.isRunning(bundleIdentifier: app.bundleIdentifier) {
             guard await RunningApps.quit(bundleIdentifier: app.bundleIdentifier) else {
                 appModel.lastError = "\(app.title) non si è chiusa: chiudila e riprova."
                 return

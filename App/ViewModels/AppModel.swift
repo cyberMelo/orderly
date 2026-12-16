@@ -21,6 +21,10 @@ final class AppModel {
     let organizer = OrganizerModel()
     let cleaner = CleanerModel()
     let uninstaller = UninstallerModel()
+    let watch = WatchModel()
+
+    /// Apre la finestra principale anche se è stata chiusa (impostata dalla barra dei menu).
+    var openMainWindow: (() -> Void)?
 
     struct FailureReport: Identifiable {
         let id = UUID()
@@ -42,6 +46,8 @@ final class AppModel {
         started = true
         refreshFullDiskAccess()
         // Scansioni in sola lettura per Panoramica, badge e Menu Bar.
+        NotificationManager.shared.activate()
+        NotificationManager.shared.onOpen = { [weak self] info in self?.handleNotification(info) }
         organizer.loadRules()
         organizer.scan()
         cleaner.scan()
@@ -54,6 +60,20 @@ final class AppModel {
         } catch {
             lastError = error.localizedDescription
         }
+        // Il monitoraggio parte dopo la Cronologia: ogni azione automatica va registrata.
+        watch.start(with: self)
+    }
+
+    /// Clic su una notifica: apre la sezione giusta (e, per un'app cestinata, i suoi file).
+    private func handleNotification(_ info: [String: String]) {
+        if let raw = info["section"], let section = SidebarSection(rawValue: raw) {
+            selection = section
+        }
+        if let path = info["trashedApp"] {
+            uninstaller.showTrashedApp(at: URL(filePath: path))
+        }
+        openMainWindow?()
+        NSApp.activate()
     }
 
     // MARK: - Riepiloghi per Panoramica, badge e Menu Bar
@@ -98,8 +118,9 @@ final class AppModel {
     }
 
     /// Esegue un piano già confermato dall'utente e aggiorna Cronologia e toast.
+    /// Con `quiet` (azioni automatiche) niente toast né avvisi: l'esito è nella Cronologia e nella notifica.
     @discardableResult
-    func execute(_ plan: ExecutionPlan) async -> BatchResult? {
+    func execute(_ plan: ExecutionPlan, quiet: Bool = false) async -> BatchResult? {
         guard let safetyLayer else {
             lastError = "La cronologia non è disponibile: operazione non eseguita."
             return nil
@@ -107,6 +128,10 @@ final class AppModel {
         do {
             let result = try await safetyLayer.execute(plan)
             let freed = ByteCountFormatter.string(fromByteCount: result.bytesProcessed, countStyle: .file)
+            if quiet {
+                await loadHistory()
+                return result
+            }
             if result.failures.isEmpty && result.skipped == 0 {
                 if plan.module == .organizer {
                     toast = "Fatto: \(result.succeeded) file sistemati"

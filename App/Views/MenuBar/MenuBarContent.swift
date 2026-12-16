@@ -5,11 +5,15 @@ import SwiftUI
 /// Icona di Orderly nella barra dei menu, con un piccolo indicatore di stato.
 struct MenuBarLabel: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Image(systemName: "square.stack.3d.up.fill")
-            .task { await model.start() }
-            .accessibilityLabel("Orderly")
+        Image(systemName: model.watch.isActive ? "square.stack.3d.up.fill" : "square.stack.3d.up")
+            .task {
+                model.openMainWindow = { openWindow(id: "main") }
+                await model.start()
+            }
+            .accessibilityLabel(model.watch.isActive ? "Orderly, monitoraggio attivo" : "Orderly")
     }
 }
 
@@ -20,6 +24,7 @@ struct MenuBarContent: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
+        @Bindable var watch = model.watch
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
                 Image(systemName: "square.stack.3d.up.fill")
@@ -28,10 +33,10 @@ struct MenuBarContent: View {
                 Text("Orderly").font(.headline)
                 Spacer()
                 Circle()
-                    .fill(model.fullDiskAccess == .granted ? OrderlyTheme.green : OrderlyTheme.amber)
+                    .fill(model.watch.isActive ? OrderlyTheme.green : Color.secondary.opacity(0.5))
                     .frame(width: 8, height: 8)
                     .accessibilityHidden(true)
-                Text(model.fullDiskAccess == .granted ? "Accesso disco attivo" : "Accesso disco limitato")
+                Text(model.watch.isActive ? "Monitoraggio attivo" : "Monitoraggio spento")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -73,14 +78,30 @@ struct MenuBarContent: View {
             .controlSize(.large)
 
             VStack(alignment: .leading, spacing: 6) {
-                Toggle("Monitoraggio Download", isOn: .constant(false))
-                Toggle("Rileva app cestinate", isOn: .constant(false))
-                Text("Il monitoraggio automatico arriva nella prossima versione.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Toggle(isOn: $watch.watchDownloads) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Monitoraggio Download")
+                        Text("Ordina da solo con le regole attive. Mai nel Cestino.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Toggle(isOn: $watch.watchTrash) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Rileva app cestinate")
+                        Text("Ti avvisa dei file rimasti dopo aver cestinato un'app.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Toggle("Apri Orderly all'accesso", isOn: $watch.openAtLogin)
+                if let problem = model.watch.problem {
+                    Label(problem, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(OrderlyTheme.amber)
+                }
             }
             .toggleStyle(.switch)
-            .disabled(true)
 
             Divider()
             HStack {

@@ -8,4 +8,5 @@ public enum Log {
     public static let audit = Logger(subsystem: subsystem, category: "audit")
     public static let permissions = Logger(subsystem: subsystem, category: "permissions")
     public static let privileged = Logger(subsystem: subsystem, category: "privileged")
+    public static let watcher = Logger(subsystem: subsystem, category: "watcher")
 }

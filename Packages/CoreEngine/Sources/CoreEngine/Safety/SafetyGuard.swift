@@ -164,13 +164,13 @@ public struct SafetyGuard: Sendable {
         path.lowercased()
     }
 
-    static func path(_ path: String, isInside area: String) -> Bool {
+    public static func path(_ path: String, isInside area: String) -> Bool {
         if area == "/" { return path != "/" }
         return comparisonKey(path).hasPrefix(comparisonKey(area) + "/")
     }
 
     /// `true` per l'area stessa e per tutto ciò che contiene.
-    static func path(_ path: String, isAtOrInside area: String) -> Bool {
+    public static func path(_ path: String, isAtOrInside area: String) -> Bool {
         comparisonKey(path) == comparisonKey(area) || Self.path(path, isInside: area)
     }
 
