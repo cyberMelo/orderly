@@ -204,7 +204,7 @@ public struct PaperlessClient: Sendable {
                     Log.paperless.notice("Documento archiviato in Paperless")
                     return UploadResult(taskID: taskID, documentID: documentID)
                 case .failure(let message):
-                    Log.paperless.error("Paperless ha rifiutato il documento: \(message, privacy: .public)")
+                    Log.paperless.error("Paperless ha rifiutato il documento: \(message, privacy: .private)")
                     throw PaperlessError.processingFailed(message)
                 case .pending:
                     break

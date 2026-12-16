@@ -36,6 +36,11 @@ private struct PaperlessSettings: View {
                         .font(.caption)
                         .foregroundStyle(OrderlyTheme.coral)
                 }
+                if PaperlessConfiguration.normalizedBaseURL(model.urlText)?.scheme == "http" {
+                    Label("Con http:// token e password viaggiano in chiaro nella tua rete. Se puoi, usa https://.", systemImage: "lock.open")
+                        .font(.caption)
+                        .foregroundStyle(OrderlyTheme.amber)
+                }
                 Picker("Accesso", selection: $model.authMode) {
                     ForEach(PaperlessModel.AuthMode.allCases) { Text($0.title).tag($0) }
                 }
