@@ -22,6 +22,7 @@ final class AppModel {
     let cleaner = CleanerModel()
     let uninstaller = UninstallerModel()
     let watch = WatchModel()
+    let startup = StartupModel()
 
     /// Apre la finestra principale anche se è stata chiusa (impostata dalla barra dei menu).
     var openMainWindow: (() -> Void)?
@@ -52,6 +53,7 @@ final class AppModel {
         organizer.scan()
         cleaner.scan()
         Task { await uninstaller.scanOrphans() }
+        Task { await startup.scan() }
         do {
             let audit = try AuditLogger(databaseURL: OrderlyPaths.auditDatabase())
             self.audit = audit
@@ -132,6 +134,8 @@ final class AppModel {
                 await loadHistory()
                 return result
             }
+            // Non nelle azioni automatiche: azzererebbe le selezioni che l'utente sta facendo.
+            refreshRelated(after: plan.module)
             if result.failures.isEmpty && result.skipped == 0 {
                 if plan.module == .organizer {
                     toast = "Fatto: \(result.succeeded) file sistemati"
@@ -222,7 +226,25 @@ final class AppModel {
         case .organizer: organizer.scan()
         case .cleaner: cleaner.scan()
         case .orphans, .uninstaller: Task { await uninstaller.scanOrphans() }
+        case .startup: Task { await startup.scan() }
         case .duplicates, .manual: break
+        }
+    }
+
+    /// Dopo un'operazione gli altri moduli possono mostrare file che non ci sono più
+    /// (es. la Pulizia Disco proponeva la cache di un'app appena disinstallata): si riaggiornano.
+    private func refreshRelated(after module: OrderlyModule) {
+        switch module {
+        case .uninstaller, .orphans:
+            cleaner.scan()
+            Task { await startup.scan() }
+        case .organizer, .duplicates:
+            cleaner.scan()
+        case .cleaner:
+            organizer.scan()
+            Task { await uninstaller.scanOrphans() }
+        case .startup, .manual:
+            break
         }
     }
 

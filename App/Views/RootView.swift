@@ -58,6 +58,7 @@ struct RootView: View {
         case .organizer: OrganizerView()
         case .cleaner: CleanerView()
         case .uninstaller: UninstallerView()
+        case .startup: StartupView()
         case .history: HistoryView()
         }
     }
@@ -74,6 +75,8 @@ private struct Sidebar: View {
                 row(.organizer, badge: model.filesToOrganize > 0 ? "\(model.filesToOrganize)" : nil, tint: OrderlyTheme.amber)
                 row(.cleaner, badge: model.recommendedCleanupBytes > 0 ? ByteCountFormatter.string(fromByteCount: model.recommendedCleanupBytes, countStyle: .file) : nil, tint: OrderlyTheme.green)
                 row(.uninstaller, badge: model.orphanCount > 0 ? "\(model.orphanCount)" : nil, tint: OrderlyTheme.coral)
+                // Solo i residui (programma mancante): gli altri non sono per forza da togliere.
+                row(.startup, badge: model.startup.leftovers.isEmpty ? nil : "\(model.startup.leftovers.count)", tint: OrderlyTheme.blue)
             }
             Section("Sicurezza") {
                 // Solo qualcosa da fare: elementi in quarantena da svuotare.

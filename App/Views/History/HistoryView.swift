@@ -135,6 +135,7 @@ private struct HistoryRow: View {
         case .organizer, .duplicates: OrderlyTheme.amber
         case .cleaner: OrderlyTheme.green
         case .uninstaller, .orphans: OrderlyTheme.coral
+        case .startup: OrderlyTheme.blue
         case .manual: OrderlyTheme.purple
         }
     }

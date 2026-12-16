@@ -35,6 +35,7 @@ Poi in **Impostazioni di Sistema › Privacy e sicurezza › Accesso completo al
 - **Panoramica**: spazio disco e azioni consigliate (file da ordinare, spazio sicuro da liberare, residui di app).
 - **Ordina File**: anteprima Da → A secondo le regole di `~/Library/Application Support/Orderly/rules.json`, regole modificabili, ricerca duplicati in 3 stadi (i file iCloud non scaricati vengono saltati).
 - **Pulizia Disco** e **Disinstalla App**: sempre con anteprima e conferma.
+- **Avvio**: i programmi di terze parti che macOS avvia da solo (LaunchAgents del tuo utente, LaunchAgents e LaunchDaemons di sistema). Mai elementi Apple, niente preselezioni; i residui con programma mancante sono segnalati. "Disattiva" sposta il plist nel Cestino (quelli di sistema nella quarantena, con password) e si ripristina dalla Cronologia; vale dal prossimo accesso. Le app in "Apri all'accesso" e gli agenti dentro le app si gestiscono in Impostazioni › Elementi di login (c'è il pulsante).
 - **Cronologia**: ogni operazione con i suoi file; si annulla tutta o un file alla volta.
 - **Barra dei menu**: riepilogo, scorciatoie e interruttori del monitoraggio.
 
@@ -42,7 +43,7 @@ Poi in **Impostazioni di Sistema › Privacy e sicurezza › Accesso completo al
 
 - **Monitoraggio Download**: qualche secondo dopo l'arrivo di un **nuovo** file (non quelli già presenti quando lo accendi), Orderly applica da solo le regole attive e preselezionate che **spostano o rinominano** (mai quelle che mandano nel Cestino, come "File vecchi" o "Vecchi installer"). Ignora i download in corso (`.download`, `.crdownload`, `.part`, `.tmp`, `.opdownload`) e i file modificati negli ultimi secondi. Ogni spostamento è nella Cronologia, con una notifica. Un file ripristinato dalla Cronologia, o a cui hai tolto la spunta in Anteprima, non viene più spostato in automatico.
 - **Rileva app cestinate**: quando trascini un'app nel Cestino, una notifica dice quanti file collegati restano; cliccandola si apre Disinstalla App con quei file.
-- **Apri Orderly all'accesso**: il monitoraggio funziona solo con Orderly aperta (anche solo nella barra dei menu).
+- **Apri Orderly all'accesso**: il monitoraggio funziona solo con Orderly aperta. Chiudere la finestra lascia Orderly nella barra dei menu; per uscire usa "Esci".
 
 ## Riga di comando
 
@@ -103,4 +104,4 @@ scripts/                     build, test, certificato
 4. ✅ Ordina File e Duplicati
 5. ✅ Interfaccia completa e Menu Bar
 6. ✅ Monitoraggio cartelle e rifinitura
-7. Programmi all'avvio (in programma)
+7. ✅ Programmi all'avvio

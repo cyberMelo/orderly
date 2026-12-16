@@ -6,6 +6,7 @@ enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
     case organizer
     case cleaner
     case uninstaller
+    case startup
     case history
 
     var id: String { rawValue }
@@ -16,6 +17,7 @@ enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
         case .organizer: "Ordina File"
         case .cleaner: "Pulizia Disco"
         case .uninstaller: "Disinstalla App"
+        case .startup: "Avvio"
         case .history: "Cronologia"
         }
     }
@@ -26,6 +28,7 @@ enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
         case .organizer: "folder.badge.gearshape"
         case .cleaner: "sparkles"
         case .uninstaller: "trash.square"
+        case .startup: "power"
         case .history: "clock.arrow.circlepath"
         }
     }
@@ -36,6 +39,7 @@ enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
         case .organizer: OrderlyTheme.amber
         case .cleaner: OrderlyTheme.green
         case .uninstaller: OrderlyTheme.coral
+        case .startup: OrderlyTheme.blue
         case .history: OrderlyTheme.purple
         }
     }

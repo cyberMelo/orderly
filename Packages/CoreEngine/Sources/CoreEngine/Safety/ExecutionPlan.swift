@@ -7,6 +7,7 @@ public enum OrderlyModule: String, Sendable, Codable, CaseIterable {
     case cleaner
     case uninstaller
     case orphans
+    case startup
     case manual
 
     /// Nome mostrato all'utente.
@@ -17,6 +18,7 @@ public enum OrderlyModule: String, Sendable, Codable, CaseIterable {
         case .cleaner: "Pulizia Disco"
         case .uninstaller: "Disinstalla App"
         case .orphans: "Residui orfani"
+        case .startup: "Avvio"
         case .manual: "Manuale"
         }
     }

@@ -1,8 +1,10 @@
+import AppKit
 import CoreEngine
 import SwiftUI
 
 @main
 struct OrderlyApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = AppModel()
 
     var body: some Scene {
@@ -22,5 +24,13 @@ struct OrderlyApp: App {
                 .environment(model)
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+/// Con una sola scena `Window`, SwiftUI chiude l'app quando si chiude la finestra.
+/// Orderly invece resta nella barra dei menu (e il monitoraggio continua): si esce con "Esci".
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
     }
 }
