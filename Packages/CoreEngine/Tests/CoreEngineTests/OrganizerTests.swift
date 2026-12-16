@@ -231,14 +231,19 @@ struct DuplicateFinderTests {
         try sandbox.file("Downloads/vuoto1.txt", contents: "")
         try sandbox.file("Downloads/vuoto2.txt", contents: "")
         try sandbox.file("Downloads/progetto/node_modules/lib/copia-dipendenza.txt", contents: big)
+        try sandbox.file("Downloads/app/package.json", contents: "{}")
+        try sandbox.file("Downloads/app/out/copia-compilata.txt", contents: big)
+        // "build" senza file di progetto accanto è una cartella normale: si confronta.
+        try sandbox.file("Downloads/foto/build/terza.txt", contents: big)
 
         let finder = DuplicateFinder(safetyGuard: sandbox.safetyGuard)
         let groups = await finder.find(in: [sandbox.home.appending(path: "Documents"), sandbox.home.appending(path: "Downloads")])
         #expect(groups.count == 1)
         let group = try #require(groups.first)
-        #expect(group.files.count == 3)
+        #expect(group.files.count == 4)
         #expect(group.original.url.lastPathComponent != "originale (1).txt")
-        #expect(group.reclaimableBytes == 40_000)
+        #expect(group.reclaimableBytes == 60_000)
+        #expect(!group.files.contains { $0.url.lastPathComponent == "copia-compilata.txt" })
         #expect(!group.files.contains { $0.url.lastPathComponent == "diverso.txt" })
     }
 

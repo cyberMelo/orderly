@@ -62,6 +62,20 @@ public struct DuplicateFinder: Sendable {
     public static let edgeBytes = 4096
     /// Cartelle di dipendenze e build: piene di copie volute, non si confrontano.
     public static let generatedFolders: Set<String> = ["node_modules", "Pods", "DerivedData", "bower_components", "__pycache__"]
+    /// Cartelle di output saltate solo se accanto c'è un file di progetto:
+    /// "build" e "out" sono nomi comuni anche fuori dai progetti.
+    public static let projectOutputFolders: Set<String> = ["out", "build", "dist", "target"]
+    static let projectMarkers = ["package.json", "tsconfig.json", "Cargo.toml", "pom.xml", "build.gradle", "build.gradle.kts",
+                                 "CMakeLists.txt", "Makefile", "Package.swift", "pyproject.toml", "setup.py", "go.mod"]
+
+    /// `true` se la cartella va saltata nella ricerca dei duplicati.
+    static func isGeneratedFolder(_ url: URL) -> Bool {
+        let name = url.lastPathComponent
+        if generatedFolders.contains(name) { return true }
+        guard projectOutputFolders.contains(name) else { return false }
+        let parent = url.deletingLastPathComponent()
+        return projectMarkers.contains { FileSystem.itemExists(at: parent.appending(path: $0)) }
+    }
 
     public let safetyGuard: SafetyGuard
     /// File più piccoli di così non vengono considerati.
@@ -135,7 +149,7 @@ public struct DuplicateFinder: Sendable {
             ) else { continue }
             for case let url as URL in enumerator {
                 if Task.isCancelled { return [] }
-                if Self.generatedFolders.contains(url.lastPathComponent), FileSystem.isDirectory(url) {
+                if FileSystem.isDirectory(url), Self.isGeneratedFolder(url) {
                     enumerator.skipDescendants()
                     continue
                 }
