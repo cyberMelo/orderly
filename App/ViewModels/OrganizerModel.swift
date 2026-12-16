@@ -27,7 +27,7 @@ final class OrganizerModel {
 
     // MARK: Anteprima
     var preview = OrganizerPreview()
-    var selected: Set<URL> = []
+    var selected: Set<String> = []
     var isScanning = false
     var pendingPlan: ExecutionPlan?
     private var scanTask: Task<Void, Never>?
@@ -83,8 +83,11 @@ final class OrganizerModel {
     }
 
     func setSelected(_ on: Bool, _ proposals: [OrganizerProposal]) {
-        let ids = Set(proposals.map(\.id))
-        if on { selected.formUnion(ids) } else { selected.subtract(ids) }
+        if on {
+            proposals.forEach(select)
+        } else {
+            selected.subtract(proposals.map(\.id))
+        }
     }
 
     var activeGroups: [DuplicateGroup] {
@@ -212,17 +215,38 @@ final class OrganizerModel {
             let found = await Task.detached { await OrganizerScanner().preview(ruleSet) }.value
             guard !Task.isCancelled else { return }
             preview = found
-            selected = Set(found.proposals.map(\.id))
+            selected = Set(found.defaultSelection(rules: ruleSet.rules).map(\.id))
             isScanning = false
         }
     }
 
     func invertSelection() {
-        selected = Set(preview.proposals.map(\.id)).subtracting(selected)
+        let inverted = preview.proposals.filter { !selected.contains($0.id) }
+        // Al massimo una proposta per file: a parità, meglio ordinare che cestinare.
+        var seen = Set<URL>()
+        let ordered = inverted.filter { $0.outcome != .trash } + inverted.filter { $0.outcome == .trash }
+        selected = Set(ordered.filter { seen.insert($0.file.url).inserted }.map(\.id))
     }
 
     func toggle(_ proposal: OrganizerProposal) {
-        if selected.contains(proposal.id) { selected.remove(proposal.id) } else { selected.insert(proposal.id) }
+        if selected.contains(proposal.id) {
+            selected.remove(proposal.id)
+        } else {
+            select(proposal)
+        }
+    }
+
+    /// Seleziona una proposta e toglie le alternative per lo stesso file (es. Cestino oppure ordina).
+    private func select(_ proposal: OrganizerProposal) {
+        for other in preview.proposals where other.file.url == proposal.file.url && other.id != proposal.id {
+            selected.remove(other.id)
+        }
+        selected.insert(proposal.id)
+    }
+
+    /// Altre proposte per lo stesso file, per spiegare l'alternativa nella riga.
+    func alternatives(to proposal: OrganizerProposal) -> [OrganizerProposal] {
+        preview.proposals.filter { $0.file.url == proposal.file.url && $0.id != proposal.id }
     }
 
     func prepare() {

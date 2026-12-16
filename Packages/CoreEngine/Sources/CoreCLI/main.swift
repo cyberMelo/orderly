@@ -267,11 +267,12 @@ case "organize":
     for skip in preview.skipped {
         print("(saltato) \(OrganizerPlanner.displayPath(skip.file.url)): \(skip.reason)")
     }
-    print("\n\(preview.proposals.count) file da sistemare, \(preview.skipped.count) saltati.")
+    let chosen = preview.defaultSelection(rules: ruleSet.rules)
+    print("\n\(preview.proposals.count) proposte, \(chosen.count) preselezionate (--execute applica solo queste), \(preview.skipped.count) saltati.")
     if execute, !preview.proposals.isEmpty {
         let (layer, _) = openLayer()
         do {
-            let result = try await layer.execute(OrganizerPlanner.plan(preview.proposals))
+            let result = try await layer.execute(OrganizerPlanner.plan(preview.defaultSelection(rules: ruleSet.rules)))
             print("Fatto: \(result.succeeded) file sistemati, \(result.failures.count) errori. ID operazione: \(result.batchID.uuidString)")
         } catch {
             fail(error.localizedDescription)

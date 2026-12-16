@@ -15,9 +15,12 @@ public enum FileDateAttribute: String, Codable, Sendable, CaseIterable {
     case accessed
     /// Quando il file è arrivato nella cartella (es. data di download).
     case added
+    /// L'ultima volta che il file è stato usato: aperto, scaricato o modificato.
+    case lastUsed
 
     public var displayName: String {
         switch self {
+        case .lastUsed: "usato"
         case .created: "creato"
         case .modified: "modificato"
         case .accessed: "aperto"
@@ -209,6 +212,9 @@ public struct OrganizerRule: Codable, Sendable, Equatable, Identifiable {
     public var actions: [RuleAction]
     public var stopProcessingAfterMatch: Bool
     public var onCollision: CollisionPolicy
+    /// `false`: in Anteprima i file di questa regola partono deselezionati (es. "File vecchi").
+    /// Assente nel JSON = selezionati.
+    public var preselected: Bool?
 
     public init(
         id: UUID = UUID(),
@@ -220,7 +226,8 @@ public struct OrganizerRule: Codable, Sendable, Equatable, Identifiable {
         conditions: [RuleCondition],
         actions: [RuleAction],
         stopProcessingAfterMatch: Bool = true,
-        onCollision: CollisionPolicy = .renameUnique
+        onCollision: CollisionPolicy = .renameUnique,
+        preselected: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -232,7 +239,10 @@ public struct OrganizerRule: Codable, Sendable, Equatable, Identifiable {
         self.actions = actions
         self.stopProcessingAfterMatch = stopProcessingAfterMatch
         self.onCollision = onCollision
+        self.preselected = preselected
     }
+
+    public var isPreselected: Bool { preselected ?? true }
 
     public var conditionSummary: String {
         guard !conditions.isEmpty else { return "qualsiasi file" }
@@ -253,7 +263,10 @@ public struct RuleSet: Codable, Sendable, Equatable {
     public var version: Int
     public var rules: [OrganizerRule]
 
-    public init(version: Int = 1, rules: [OrganizerRule]) {
+    /// Versione attuale del formato; le versioni precedenti vengono aggiornate in `RuleStore.load`.
+    public static let currentVersion = 2
+
+    public init(version: Int = RuleSet.currentVersion, rules: [OrganizerRule]) {
         self.version = version
         self.rules = rules
     }
@@ -263,33 +276,58 @@ public struct RuleSet: Codable, Sendable, Equatable {
         rules.filter(\.enabled).sorted { ($0.priority, $0.name) < ($1.priority, $1.name) }
     }
 
+    /// Proposta di cestinare ciò che non si usa da mesi, prima di ordinarlo.
+    /// Parte deselezionata: è l'utente a scegliere cosa buttare.
+    public static func oldFilesRule(priority: Int = 1) -> OrganizerRule {
+        OrganizerRule(
+            name: "File vecchi",
+            priority: priority,
+            sourceFolders: ["~/Downloads", "~/Desktop"],
+            conditions: [.olderThan(180, .lastUsed)],
+            actions: [.trash],
+            preselected: false
+        )
+    }
+
+    /// Aggiorna un rules.json di una versione precedente. Non tocca le regole dell'utente.
+    public func migrated() -> RuleSet {
+        var copy = self
+        if copy.version < 2, !copy.rules.contains(where: { $0.name == "File vecchi" }) {
+            for index in copy.rules.indices { copy.rules[index].priority += 1 }
+            copy.rules.insert(Self.oldFilesRule(priority: 1), at: 0)
+        }
+        copy.version = Self.currentVersion
+        return copy
+    }
+
     /// Preset iniziali.
     public static var presets: RuleSet {
         RuleSet(rules: [
+            oldFilesRule(priority: 1),
             OrganizerRule(
                 name: "Fatture PDF",
-                priority: 1,
+                priority: 2,
                 sourceFolders: ["~/Downloads", "~/Desktop"],
                 conditions: [.kind(.pdf), .nameRegex("(?i)(fattur|invoice|ricevut|receipt|bolletta)")],
                 actions: [.move(to: "~/Documents/Fatture/{year}")]
             ),
             OrganizerRule(
                 name: "Screenshot",
-                priority: 2,
+                priority: 3,
                 sourceFolders: ["~/Desktop", "~/Downloads"],
                 conditions: [.kind(.screenshot)],
                 actions: [.move(to: "~/Pictures/Screenshots/{year}-{month}")]
             ),
             OrganizerRule(
                 name: "Archivi compressi",
-                priority: 3,
+                priority: 4,
                 sourceFolders: ["~/Downloads"],
                 conditions: [.extensions(["zip", "rar", "7z", "tar.gz", "tgz", "tar", "gz", "bz2", "xz"])],
                 actions: [.move(to: "~/Downloads/Archivi")]
             ),
             OrganizerRule(
                 name: "Vecchi installer",
-                priority: 4,
+                priority: 5,
                 sourceFolders: ["~/Downloads", "~/Desktop"],
                 conditions: [.extensions(["dmg", "pkg", "mpkg"]), .olderThan(7, .added)],
                 actions: [.trash]
@@ -313,7 +351,11 @@ public enum RuleStore {
             try save(presets, home: home)
             return presets
         }
-        return try JSONDecoder().decode(RuleSet.self, from: Data(contentsOf: url))
+        let stored = try JSONDecoder().decode(RuleSet.self, from: Data(contentsOf: url))
+        guard stored.version < RuleSet.currentVersion else { return stored }
+        let migrated = stored.migrated()
+        try save(migrated, home: home)
+        return migrated
     }
 
     public static func save(_ ruleSet: RuleSet, home: URL = FileManager.default.homeDirectoryForCurrentUser) throws {

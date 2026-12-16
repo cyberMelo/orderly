@@ -8,7 +8,9 @@ public struct OrganizerProposal: Sendable, Identifiable, Equatable {
         case trash
     }
 
-    public var id: URL { file.url }
+    /// Un file può avere due proposte alternative (es. "File vecchi" → Cestino, oppure ordinalo):
+    /// l'identità include la regola.
+    public var id: String { file.url.path(percentEncoded: false) + "#" + (ruleIDs.first?.uuidString ?? "") }
     public let file: FileFacts
     public let ruleIDs: [UUID]
     public let ruleNames: [String]
@@ -55,6 +57,16 @@ public struct OrganizerPreview: Sendable, Equatable {
         self.proposals = proposals
         self.skipped = skipped
     }
+
+    /// Le proposte selezionate all'inizio: quelle delle regole preselezionate, al massimo una per file.
+    public func defaultSelection(rules: [OrganizerRule]) -> [OrganizerProposal] {
+        let off = Set(rules.filter { !$0.isPreselected }.map(\.id))
+        var seen = Set<URL>()
+        return proposals.filter { proposal in
+            guard let first = proposal.ruleIDs.first, !off.contains(first) else { return false }
+            return seen.insert(proposal.file.url).inserted
+        }
+    }
 }
 
 /// Valuta le regole sui file. Non tocca nulla: produce solo proposte.
@@ -85,7 +97,7 @@ public struct RuleEngine: Sendable {
             guard watched else { continue }
             let current = FileFacts(url: currentFolder.appending(path: currentName), sizeInBytes: file.sizeInBytes,
                                     created: file.created, modified: file.modified, accessed: file.accessed,
-                                    added: file.added, isScreenCapture: file.isScreenCapture)
+                                    added: file.added, lastOpened: file.lastOpened, isScreenCapture: file.isScreenCapture)
             guard matches(current, rule: rule) else { continue }
             matched.append(rule)
             for action in rule.actions {

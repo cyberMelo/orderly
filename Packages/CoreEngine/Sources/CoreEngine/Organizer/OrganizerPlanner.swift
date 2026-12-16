@@ -26,8 +26,14 @@ public struct OrganizerScanner: Sendable {
             for file in files(in: folder) {
                 let key = SafetyGuard.canonicalPath(file.url)
                 guard seen.insert(key).inserted else { continue }
-                if let proposal = engine.evaluate(file, rules: rules) {
-                    proposals.append(proposal)
+                guard let proposal = engine.evaluate(file, rules: rules) else { continue }
+                proposals.append(proposal)
+                // Regola proposta ma non preselezionata (es. "File vecchi"): se l'utente non la sceglie,
+                // il file si può ancora ordinare con le altre regole.
+                if let firstID = proposal.ruleIDs.first,
+                   let first = rules.first(where: { $0.id == firstID }), !first.isPreselected,
+                   let alternative = engine.evaluate(file, rules: rules.filter { $0.id != firstID }) {
+                    proposals.append(alternative)
                 }
             }
         }

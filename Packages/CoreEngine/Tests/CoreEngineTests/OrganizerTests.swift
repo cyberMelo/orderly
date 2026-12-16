@@ -38,7 +38,8 @@ struct OrganizerTests {
     func presets() throws {
         let sandbox = try Sandbox()
         let engine = engine(sandbox)
-        let rules = RuleSet.presets.activeRules
+        // "File vecchi" ha un test a parte: qui i file di prova sono datati marzo e la coprirebbe.
+        let rules = RuleSet.presets.activeRules.filter { $0.name != "File vecchi" }
         let downloads = sandbox.home.appending(path: "Downloads")
 
         let invoice = engine.evaluate(facts(downloads.appending(path: "Fattura_123.pdf")), rules: rules)
@@ -186,6 +187,54 @@ struct OrganizerTests {
         _ = try await layer.undo(batchID: plan.id)
         #expect(try sandbox.read(invoice) == "fattura")
         #expect(try sandbox.read(archive) == "zip")
+    }
+
+    @Test("File vecchi: proposta alternativa, deselezionata, e mai per file appena arrivati")
+    func oldFiles() async throws {
+        let sandbox = try Sandbox()
+        let engine = engine(sandbox)
+        let rules = RuleSet.presets.activeRules
+        #expect(rules.first?.name == "File vecchi")
+        let downloads = sandbox.home.appending(path: "Downloads")
+        let old = Self.date(2026, 3, 9)
+
+        // Fattura non usata da 9 mesi: prima proposta "File vecchi".
+        let invoice = FileFacts(url: downloads.appending(path: "fattura.pdf"), created: old, modified: old, added: old, lastOpened: old)
+        #expect(engine.evaluate(invoice, rules: rules)?.ruleNames == ["File vecchi"])
+        #expect(engine.evaluate(invoice, rules: rules)?.outcome == .trash)
+
+        // Scaricata ieri (anche se creata tempo fa): non è vecchia.
+        let fresh = FileFacts(url: downloads.appending(path: "fattura2.pdf"), created: old, modified: old,
+                              added: Self.date(2026, 12, 14), lastOpened: nil)
+        #expect(engine.evaluate(fresh, rules: rules)?.ruleNames == ["Fatture PDF"])
+
+        // Aperta di recente: non è vecchia.
+        let used = FileFacts(url: downloads.appending(path: "fattura3.pdf"), created: old, modified: old,
+                             added: old, lastOpened: Self.date(2026, 12, 1))
+        #expect(engine.evaluate(used, rules: rules)?.ruleNames == ["Fatture PDF"])
+
+        // Selezione iniziale: l'alternativa "ordina", non il Cestino.
+        let trash = try #require(engine.evaluate(invoice, rules: rules))
+        let alternative = try #require(engine.evaluate(invoice, rules: rules.filter { $0.name != "File vecchi" }))
+        let preview = OrganizerPreview(proposals: [trash, alternative])
+        #expect(trash.id != alternative.id)
+        #expect(preview.defaultSelection(rules: rules).map(\.id) == [alternative.id])
+    }
+
+    @Test("rules.json versione 1: aggiunge File vecchi in cima senza toccare le altre regole")
+    func migration() throws {
+        let sandbox = try Sandbox()
+        let mine = OrganizerRule(name: "Mia", enabled: false, priority: 1, sourceFolders: ["~/Downloads"],
+                                 conditions: [.extensions(["txt"])], actions: [.trash])
+        try RuleStore.save(RuleSet(version: 1, rules: [mine]), home: sandbox.home)
+        let loaded = try RuleStore.load(home: sandbox.home)
+        #expect(loaded.version == RuleSet.currentVersion)
+        #expect(loaded.rules.map(\.name) == ["File vecchi", "Mia"])
+        #expect(loaded.rules[1].priority == 2)
+        #expect(loaded.rules[1].enabled == false)
+        #expect(loaded.rules[0].preselected == false)
+        // Salvato: la seconda lettura non aggiunge altro.
+        #expect(try RuleStore.load(home: sandbox.home) == loaded)
     }
 
     @Test("rules.json: creato con i preset, riletto uguale, mai sovrascritto se non valido")

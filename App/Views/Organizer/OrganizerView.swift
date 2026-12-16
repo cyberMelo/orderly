@@ -180,6 +180,11 @@ private struct RuleGroupSection: View {
                 Text("Se \(rule.conditionSummary) → \(rule.actionSummary)")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                if !rule.isPreselected {
+                    Text("Partono deselezionati: spunta quelli che non ti servono più. Gli altri vengono ordinati con le regole successive.")
+                        .font(.callout)
+                        .foregroundStyle(OrderlyTheme.coral)
+                }
             }
             VStack(spacing: 0) {
                 ForEach(proposals) { proposal in
@@ -209,6 +214,11 @@ private struct ProposalRow: View {
                     Text(proposal.file.name).font(.headline).lineLimit(1).truncationMode(.middle)
                     if proposal.ruleNames.count > 1 {
                         Text("+ " + proposal.ruleNames.dropFirst().joined(separator: ", "))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let alternative = model.alternatives(to: proposal).first {
+                        Text("oppure \(alternative.ruleNames.first ?? "altra regola"): scegline una")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }

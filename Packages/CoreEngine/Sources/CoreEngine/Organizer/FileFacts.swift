@@ -1,3 +1,4 @@
+import CoreServices
 import Foundation
 import UniformTypeIdentifiers
 
@@ -10,17 +11,20 @@ public struct FileFacts: Sendable, Equatable, Identifiable {
     public let modified: Date?
     public let accessed: Date?
     public let added: Date?
+    /// Ultima apertura secondo Spotlight (`kMDItemLastUsedDate`), se nota.
+    public let lastOpened: Date?
     /// macOS marca gli screenshot con l'attributo `kMDItemIsScreenCapture`.
     public let isScreenCapture: Bool
 
     public init(url: URL, sizeInBytes: Int64 = 0, created: Date? = nil, modified: Date? = nil,
-                accessed: Date? = nil, added: Date? = nil, isScreenCapture: Bool = false) {
+                accessed: Date? = nil, added: Date? = nil, lastOpened: Date? = nil, isScreenCapture: Bool = false) {
         self.url = url
         self.sizeInBytes = sizeInBytes
         self.created = created
         self.modified = modified
         self.accessed = accessed
         self.added = added
+        self.lastOpened = lastOpened
         self.isScreenCapture = isScreenCapture
     }
 
@@ -32,6 +36,8 @@ public struct FileFacts: Sendable, Equatable, Identifiable {
         case .modified: modified
         case .accessed: accessed ?? modified
         case .added: added ?? created ?? modified
+        // Il più recente tra apertura, arrivo e modifica: un file scaricato ieri e mai aperto non è "vecchio".
+        case .lastUsed: [lastOpened, added, modified].compactMap { $0 }.max() ?? created
         }
     }
 
@@ -52,8 +58,15 @@ public struct FileFacts: Sendable, Equatable, Identifiable {
             modified: values.contentModificationDate,
             accessed: values.contentAccessDate,
             added: values.addedToDirectoryDate,
+            lastOpened: lastOpenedDate(url),
             isScreenCapture: hasScreenCaptureFlag(url)
         )
+    }
+
+    /// Data di ultima apertura da Spotlight; `nil` se Spotlight non la conosce.
+    static func lastOpenedDate(_ url: URL) -> Date? {
+        guard let item = MDItemCreateWithURL(nil, url as CFURL) else { return nil }
+        return MDItemCopyAttribute(item, kMDItemLastUsedDate) as? Date
     }
 
     static func hasScreenCaptureFlag(_ url: URL) -> Bool {
