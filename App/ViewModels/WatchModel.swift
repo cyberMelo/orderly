@@ -142,7 +142,7 @@ final class WatchModel {
         }
         let plan = AutoOrganizer.plan(preview, rules: rules, onlyAddedAfter: downloadsSince, excluding: excluded)
         // Senza nomi di file: solo i conteggi, per capire perché un file non è stato spostato.
-        Log.watcher.info("Controllo Download: \(preview.proposals.count) proposte, \(preview.waitingFiles) in scrittura, \(excluded.count) esclusi, \(plan?.items.count ?? 0) da spostare")
+        Log.watcher.notice("Controllo Download: \(preview.proposals.count) proposte, \(preview.waitingFiles) in scrittura, \(excluded.count) esclusi, \(plan?.items.count ?? 0) da spostare")
         guard let plan else { return }
         guard let result = await appModel.execute(plan, quiet: true), result.succeeded > 0 else { return }
         let count = result.succeeded

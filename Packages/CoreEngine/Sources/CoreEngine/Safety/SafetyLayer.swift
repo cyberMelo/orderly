@@ -70,7 +70,7 @@ public actor SafetyLayer {
     }
 
     private func executeRecorded(_ plan: ExecutionPlan) async throws -> BatchResult {
-        Log.safety.info("Avvio batch \(plan.id.uuidString, privacy: .public): \(plan.items.count) voci")
+        Log.safety.notice("Avvio batch \(plan.id.uuidString, privacy: .public): \(plan.items.count) voci")
 
         var succeeded = 0
         var skipped = 0
@@ -132,7 +132,7 @@ public actor SafetyLayer {
         default: .partial
         }
         try await audit.setStatus(status, for: plan.id)
-        Log.safety.info("Batch \(plan.id.uuidString, privacy: .public) concluso: \(status.rawValue, privacy: .public)")
+        Log.safety.notice("Batch \(plan.id.uuidString, privacy: .public) concluso: \(status.rawValue, privacy: .public)")
         return BatchResult(batchID: plan.id, status: status, succeeded: succeeded, skipped: skipped,
                            failures: failures, bytesProcessed: bytes)
     }
@@ -391,7 +391,7 @@ public actor SafetyLayer {
             status = batch.status
         }
         try await audit.setStatus(status, for: batchID)
-        Log.safety.info("Annullamento batch \(batchID.uuidString, privacy: .public): \(restored) ripristinati, \(failures.count) problemi")
+        Log.safety.notice("Annullamento batch \(batchID.uuidString, privacy: .public): \(restored) ripristinati, \(failures.count) problemi")
         return UndoResult(batchID: batchID, restored: restored, failures: failures, status: status)
     }
 }
