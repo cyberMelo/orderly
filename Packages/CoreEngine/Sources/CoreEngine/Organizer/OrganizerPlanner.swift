@@ -123,16 +123,16 @@ public enum OrganizerPlanner {
             switch proposal.outcome {
             case .trash:
                 return ExecutionItem(source: proposal.file.url, action: .trash, sizeInBytes: proposal.file.sizeInBytes,
-                                     risk: .moderate, reason: "\(rule): nel Cestino")
+                                     risk: .moderate, reason: "Regola \(rule): nel Cestino")
             case .move(let destination):
                 if proposal.isRenameOnly {
                     return ExecutionItem(source: proposal.file.url, action: .rename(to: destination.lastPathComponent),
                                          sizeInBytes: proposal.file.sizeInBytes,
-                                         reason: "\(rule): rinomina in \(destination.lastPathComponent)")
+                                         reason: "Regola \(rule): rinomina")
                 }
                 return ExecutionItem(source: proposal.file.url, action: .move(to: destination),
                                      sizeInBytes: proposal.file.sizeInBytes,
-                                     reason: "\(rule): → \(displayPath(destination))")
+                                     reason: "Regola \(rule): sposta")
             }
         }
         let moved = items.filter { $0.action != .trash }.count

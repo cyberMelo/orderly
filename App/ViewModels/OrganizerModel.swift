@@ -52,6 +52,41 @@ final class OrganizerModel {
         preview.proposals.filter { selected.contains($0.id) }
     }
 
+    /// Proposte raggruppate per la prima regola che le riguarda, in ordine di priorità.
+    struct RuleGroup: Identifiable {
+        let rule: OrganizerRule?
+        let name: String
+        let proposals: [OrganizerProposal]
+        var id: String { rule?.id.uuidString ?? name }
+    }
+
+    var proposalsByRule: [RuleGroup] {
+        let grouped = Dictionary(grouping: preview.proposals) { $0.ruleIDs.first }
+        return grouped.map { id, proposals in
+            let rule = ruleSet.rules.first { $0.id == id }
+            return RuleGroup(rule: rule, name: rule?.name ?? proposals.first?.ruleNames.first ?? "Regola", proposals: proposals)
+        }
+        .sorted { ($0.rule?.priority ?? .max, $0.name) < ($1.rule?.priority ?? .max, $1.name) }
+    }
+
+    var selectedMoveCount: Int { selectedProposals.filter { $0.outcome != .trash }.count }
+    var selectedTrashCount: Int { selectedProposals.filter { $0.outcome == .trash }.count }
+
+    /// Testo del pulsante principale: dice esattamente cosa succede.
+    var applyTitle: String {
+        switch (selectedMoveCount, selectedTrashCount) {
+        case (0, 0): "Seleziona dei file"
+        case (let m, 0): "Sposta \(m) file"
+        case (0, let t): "Cestina \(t) file"
+        case (let m, let t): "Sposta \(m) file e cestina \(t)"
+        }
+    }
+
+    func setSelected(_ on: Bool, _ proposals: [OrganizerProposal]) {
+        let ids = Set(proposals.map(\.id))
+        if on { selected.formUnion(ids) } else { selected.subtract(ids) }
+    }
+
     var activeGroups: [DuplicateGroup] {
         groups.filter { !ignoredGroups.contains($0.id) }
     }
@@ -89,6 +124,29 @@ final class OrganizerModel {
         guard let index = ruleSet.rules.firstIndex(where: { $0.id == rule.id }) else { return }
         ruleSet.rules[index].enabled = enabled
         saveRules()
+    }
+
+    /// "Download e Scrivania": le cartelle guardate dalle regole attive.
+    var watchedFoldersSummary: String {
+        var names: [String] = []
+        for rule in ruleSet.activeRules {
+            for folder in rule.sourceFolders {
+                let name = Self.friendlyName(folder)
+                if !names.contains(name) { names.append(name) }
+            }
+        }
+        guard let last = names.popLast() else { return "le cartelle delle regole" }
+        return names.isEmpty ? last : names.joined(separator: ", ") + " e " + last
+    }
+
+    static func friendlyName(_ path: String) -> String {
+        switch path {
+        case "~/Downloads": "Download"
+        case "~/Desktop": "Scrivania"
+        case "~/Documents": "Documenti"
+        case "~/Pictures": "Immagini"
+        default: (path as NSString).lastPathComponent
+        }
     }
 
     var sortedRules: [OrganizerRule] {

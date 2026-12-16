@@ -25,6 +25,17 @@ struct ConfirmationSheet: View {
                             .font(.system(.callout, design: .monospaced))
                             .lineLimit(1)
                             .truncationMode(.middle)
+                        if let destination = item.plannedDestination {
+                            Text("→ " + OrganizerPlanner.displayPath(destination))
+                                .font(.system(.caption, design: .monospaced))
+                                .foregroundStyle(OrderlyTheme.amber)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        } else if plan.module == .organizer {
+                            Text("→ Cestino")
+                                .font(.system(.caption, design: .monospaced))
+                                .foregroundStyle(OrderlyTheme.coral)
+                        }
                         Text(item.reason).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()

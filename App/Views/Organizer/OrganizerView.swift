@@ -39,7 +39,7 @@ struct OrganizerView: View {
             }
         }
         .sheet(item: $model.pendingPlan) { plan in
-            ConfirmationSheet(plan: plan, confirmTitle: "Applica ordine",
+            ConfirmationSheet(plan: plan, confirmTitle: model.applyTitle,
                               note: "Ogni spostamento è registrato e annullabile dalla Cronologia. I file da eliminare vanno nel Cestino.") {
                 Task { await model.confirm(plan, using: appModel) }
             }
@@ -74,23 +74,18 @@ private struct PreviewTab: View {
                     Button("Controlla di nuovo") { model.scan() }.buttonStyle(.glass)
                 }
             } else {
-                List {
-                    ForEach(model.preview.proposals) { proposal in
-                        ProposalRow(proposal: proposal, model: model)
-                    }
-                    if !model.preview.skipped.isEmpty {
-                        Section("Lasciati dove sono") {
-                            ForEach(model.preview.skipped, id: \.file.url) { skip in
-                                HStack {
-                                    Text(skip.file.name).font(.callout)
-                                    Spacer()
-                                    Text(skip.reason).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        explanation
+                        ForEach(model.proposalsByRule) { group in
+                            RuleGroupSection(rule: group.rule, name: group.name, proposals: group.proposals, model: model)
+                        }
+                        if !model.preview.skipped.isEmpty {
+                            skippedSection
                         }
                     }
+                    .padding(24)
                 }
-                .scrollContentBackground(.hidden)
                 footer
             }
         }
@@ -102,11 +97,43 @@ private struct PreviewTab: View {
         }
     }
 
+    private var explanation: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "info.circle.fill")
+                .font(.title2)
+                .foregroundStyle(OrderlyTheme.amber)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Cosa farebbe Orderly con le tue regole").font(.headline)
+                Text("Ho controllato \(model.watchedFoldersSummary) e questi file corrispondono alle regole attive. Per ognuno vedi dove si trova ora e dove andrebbe. **Non è stato ancora spostato nulla**: togli la spunta ai file che vuoi lasciare dove sono, poi premi il pulsante in basso. Potrai annullare tutto dalla Cronologia.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .orderlyCard()
+    }
+
+    private var skippedSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Lasciati dove sono").font(.title3.bold())
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(model.preview.skipped, id: \.file.url) { skip in
+                    HStack {
+                        Text(skip.file.name).font(.callout)
+                        Spacer()
+                        Text(skip.reason).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .orderlyCard()
+        }
+    }
+
     private var footer: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Selezionati").font(.caption).foregroundStyle(.secondary)
-                Text("\(model.selected.count) di \(model.preview.proposals.count)")
+                Text("\(model.selected.count) di \(model.preview.proposals.count) file")
                     .font(.title2.bold())
                     .monospacedDigit()
                     .contentTransition(.numericText())
@@ -116,14 +143,52 @@ private struct PreviewTab: View {
             Spacer()
             Button("Inverti selezione") { model.invertSelection() }
                 .buttonStyle(.glass)
-            Button("Applica ordine (\(model.selected.count))") { model.prepare() }
+            Button(model.applyTitle) { model.prepare() }
                 .buttonStyle(.glassProminent)
                 .tint(OrderlyTheme.amber)
                 .disabled(model.selected.isEmpty || model.isScanning)
+                .help("Mostra il riepilogo da confermare: nessun file viene spostato prima della conferma.")
         }
         .padding(16)
         .glassEffect(.regular, in: .rect(cornerRadius: OrderlyTheme.cardRadius))
         .padding(12)
+    }
+}
+
+private struct RuleGroupSection: View {
+    let rule: OrganizerRule?
+    let name: String
+    let proposals: [OrganizerProposal]
+    @Bindable var model: OrganizerModel
+
+    var body: some View {
+        let allOn = proposals.allSatisfy { model.selected.contains($0.id) }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Toggle("", isOn: Binding(get: { allOn }, set: { model.setSelected($0, proposals) }))
+                    .labelsHidden()
+                    .toggleStyle(.checkbox)
+                Text(name).font(.title3.bold())
+                Text("\(proposals.count) file")
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(OrderlyTheme.amber.opacity(0.18), in: .capsule)
+                    .foregroundStyle(OrderlyTheme.amber)
+            }
+            if let rule {
+                Text("Se \(rule.conditionSummary) → \(rule.actionSummary)")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            VStack(spacing: 0) {
+                ForEach(proposals) { proposal in
+                    ProposalRow(proposal: proposal, model: model)
+                    if proposal.id != proposals.last?.id { Divider() }
+                }
+            }
+            .orderlyCard()
+        }
     }
 }
 
@@ -142,23 +207,32 @@ private struct ProposalRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(proposal.file.name).font(.headline).lineLimit(1).truncationMode(.middle)
-                    ForEach(proposal.ruleNames, id: \.self) { name in
-                        Text(name)
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(OrderlyTheme.amber.opacity(0.18), in: .capsule)
-                            .foregroundStyle(OrderlyTheme.amber)
+                    if proposal.ruleNames.count > 1 {
+                        Text("+ " + proposal.ruleNames.dropFirst().joined(separator: ", "))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                     }
                     if proposal.renamedForCollision {
-                        Text("nome già usato").font(.caption2).foregroundStyle(.secondary)
+                        Text("nome già usato: verrà aggiunto un numero").font(.caption2).foregroundStyle(.secondary)
                     }
                 }
-                Text("\(OrganizerPlanner.displayPath(proposal.file.url.deletingLastPathComponent()))  →  \(target)")
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(proposal.outcome == .trash ? OrderlyTheme.coral : .secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                HStack(spacing: 6) {
+                    Text("Da").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
+                    Text(OrganizerPlanner.displayPath(proposal.file.url.deletingLastPathComponent()))
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Image(systemName: icon)
+                        .font(.caption)
+                        .foregroundStyle(proposal.outcome == .trash ? OrderlyTheme.coral : OrderlyTheme.amber)
+                    Text(verb).font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
+                    Text(target)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(proposal.outcome == .trash ? OrderlyTheme.coral : .primary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
             Spacer()
             Text(ByteCountFormatter.string(fromByteCount: proposal.file.sizeInBytes, countStyle: .file))
@@ -172,7 +246,21 @@ private struct ProposalRow: View {
             .buttonStyle(.borderless)
             .help("Mostra nel Finder")
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
+    }
+
+    private var icon: String {
+        switch proposal.outcome {
+        case .trash: "trash"
+        case .move: proposal.isRenameOnly ? "pencil" : "arrow.right"
+        }
+    }
+
+    private var verb: String {
+        switch proposal.outcome {
+        case .trash: "nel"
+        case .move: proposal.isRenameOnly ? "rinomina in" : "a"
+        }
     }
 
     private var target: String {
