@@ -204,8 +204,13 @@ final class OrganizerModel {
         scanTask = Task {
             let found = await Task.detached { await OrganizerScanner().preview(ruleSet) }.value
             guard !Task.isCancelled else { return }
+            // Le scelte già fatte restano: i file già visti tengono la loro spunta,
+            // solo quelli nuovi prendono la selezione predefinita.
+            let known = Set(preview.proposals.map(\.id))
+            let defaults = Set(found.defaultSelection(rules: ruleSet.rules).map(\.id))
+            let previous = selected
             preview = found
-            selected = Set(found.defaultSelection(rules: ruleSet.rules).map(\.id))
+            selected = Set(found.proposals.map(\.id).filter { known.contains($0) ? previous.contains($0) : defaults.contains($0) })
             isScanning = false
         }
     }

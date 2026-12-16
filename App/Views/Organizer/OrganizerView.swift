@@ -128,7 +128,7 @@ private struct PreviewTab: View {
                 .foregroundStyle(OrderlyTheme.amber)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Cosa farebbe Orderly con le tue regole").font(.headline)
-                Text("Ho controllato \(model.watchedFoldersSummary) e questi file corrispondono alle regole attive. Per ognuno vedi dove si trova ora e dove andrebbe. **Non è stato ancora spostato nulla**: togli la spunta ai file che vuoi lasciare dove sono, poi premi **Ordina** in basso. I file del gruppo "File vecchi" vanno invece nel Cestino con il loro pulsante. Potrai annullare tutto dalla Cronologia.")
+                Text("Ho controllato \(model.watchedFoldersSummary) e questi file corrispondono alle regole attive. Per ognuno vedi dove si trova ora e dove andrebbe. **Non è stato ancora spostato nulla**: togli la spunta ai file che vuoi lasciare dove sono, poi premi **Ordina** in basso. I file con destinazione Cestino (per esempio «File vecchi» e «Vecchi installer») hanno il loro pulsante, Sposta nel Cestino. Potrai annullare tutto dalla Cronologia.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
