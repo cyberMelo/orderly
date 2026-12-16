@@ -367,7 +367,7 @@ private struct RulesTab: View {
             Button("Ripristina", role: .destructive) { model.resetToPresets() }
             Button("Annulla", role: .cancel) {}
         } message: {
-            Text("Le tue regole attuali vengono sostituite. La versione precedente resta in rules.json.bak.")
+            Text("Le tue regole attuali vengono sostituite. Prima ne viene salvata una copia con data (rules-data.json, accanto a rules.json).")
         }
     }
 }
@@ -427,7 +427,7 @@ private struct RuleCard: View {
             Button("Elimina", role: .destructive) { model.delete(rule) }
             Button("Annulla", role: .cancel) {}
         } message: {
-            Text("La versione precedente di rules.json resta in rules.json.bak.")
+            Text("Prima viene salvata una copia con data delle regole attuali (rules-data.json, accanto a rules.json).")
         }
     }
 }

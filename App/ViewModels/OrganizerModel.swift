@@ -124,10 +124,10 @@ final class OrganizerModel {
         }
     }
 
-    func saveRules() {
+    func saveRules(datedBackup: Bool = false) {
         guard rulesLoaded else { return }
         do {
-            rulesOnDisk = try RuleStore.save(ruleSet, expecting: rulesOnDisk)
+            rulesOnDisk = try RuleStore.save(ruleSet, expecting: rulesOnDisk, datedBackup: datedBackup)
             rulesError = nil
         } catch RuleStore.StoreError.changedOnDisk {
             loadRules()
@@ -196,14 +196,14 @@ final class OrganizerModel {
     func resetToPresets() {
         guard rulesLoaded else { return }
         ruleSet = RuleSet.presets
-        saveRules()
+        saveRules(datedBackup: true)
     }
 
     func delete(_ rule: OrganizerRule) {
         guard rulesLoaded else { return }
         ruleSet.rules.removeAll { $0.id == rule.id }
         normalizePriorities()
-        saveRules()
+        saveRules(datedBackup: true)
     }
 
     func move(_ rule: OrganizerRule, by offset: Int) {

@@ -382,9 +382,19 @@ public enum RuleStore {
     /// Con `expecting`, rifiuta di salvare se il file su disco non è più quello letto
     /// (così non si cancellano modifiche fatte a mano).
     @discardableResult
+    /// Copie con data, per le modifiche grosse (ripristino dei preset, eliminazione di una regola).
+    public static func datedBackups(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [URL] {
+        let folder = fileURL(home: home).deletingLastPathComponent()
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+        return names.filter { $0.hasPrefix("rules-") && $0.hasSuffix(".json") }.sorted().map { folder.appending(path: $0) }
+    }
+
+    public static let datedBackupLimit = 10
+
     public static func save(
         _ ruleSet: RuleSet,
         expecting previous: Data? = nil,
+        datedBackup: Bool = false,
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) throws -> Data {
         let url = fileURL(home: home)
@@ -393,6 +403,17 @@ public enum RuleStore {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let current {
             try current.write(to: backupURL(home: home), options: .atomic)
+            if datedBackup {
+                let formatter = DateFormatter()
+                formatter.locale = Locale(identifier: "en_US_POSIX")
+                formatter.dateFormat = "yyyy-MM-dd-HHmmss"
+                let dated = url.deletingLastPathComponent().appending(path: "rules-\(formatter.string(from: .now)).json")
+                try current.write(to: dated, options: .atomic)
+                // Si tengono solo le ultime copie con data.
+                for old in datedBackups(home: home).dropLast(datedBackupLimit) {
+                    try? FileManager.default.removeItem(at: old)
+                }
+            }
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]

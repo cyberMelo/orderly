@@ -275,6 +275,22 @@ struct RuleStoreSafetyTests {
         try RuleStore.save(RuleSet.presets, expecting: edited, home: sandbox.home)
         #expect(try Data(contentsOf: RuleStore.backupURL(home: sandbox.home)) == edited)
     }
+
+    @Test("Copie con data: create su richiesta, al massimo 10")
+    func datedBackups() throws {
+        let sandbox = try Sandbox()
+        _ = try RuleStore.load(home: sandbox.home)
+        try RuleStore.save(RuleSet.presets, home: sandbox.home)
+        #expect(RuleStore.datedBackups(home: sandbox.home).isEmpty)
+        let folder = RuleStore.fileURL(home: sandbox.home).deletingLastPathComponent()
+        for i in 0..<12 {
+            try Data("{}".utf8).write(to: folder.appending(path: "rules-2026-01-\(String(format: "%02d", i + 1))-000000.json"))
+        }
+        try RuleStore.save(RuleSet.presets, datedBackup: true, home: sandbox.home)
+        let backups = RuleStore.datedBackups(home: sandbox.home)
+        #expect(backups.count == RuleStore.datedBackupLimit)
+        #expect(!backups.contains { $0.lastPathComponent == "rules-2026-01-01-000000.json" })
+    }
 }
 
 extension RuleSet {
