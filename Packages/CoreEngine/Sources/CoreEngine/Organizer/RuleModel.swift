@@ -378,10 +378,6 @@ public enum RuleStore {
         try? Data(contentsOf: fileURL(home: home))
     }
 
-    /// Salva le regole. Prima copia il file attuale in `rules.json.bak`.
-    /// Con `expecting`, rifiuta di salvare se il file su disco non è più quello letto
-    /// (così non si cancellano modifiche fatte a mano).
-    @discardableResult
     /// Copie con data, per le modifiche grosse (ripristino dei preset, eliminazione di una regola).
     public static func datedBackups(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [URL] {
         let folder = fileURL(home: home).deletingLastPathComponent()
@@ -391,6 +387,10 @@ public enum RuleStore {
 
     public static let datedBackupLimit = 10
 
+    /// Salva le regole. Prima copia il file attuale in `rules.json.bak`.
+    /// Con `expecting`, rifiuta di salvare se il file su disco non è più quello letto
+    /// (così non si cancellano modifiche fatte a mano).
+    @discardableResult
     public static func save(
         _ ruleSet: RuleSet,
         expecting previous: Data? = nil,
