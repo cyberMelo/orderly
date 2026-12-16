@@ -512,6 +512,14 @@ private struct DuplicatesTab: View {
             }
             Text("\(model.activeGroups.count) gruppi").foregroundStyle(.secondary)
             Spacer()
+            if !model.groups.isEmpty {
+                let allIncluded = model.ignoredGroups.isEmpty
+                Button(allIncluded ? "Deseleziona tutto" : "Seleziona tutto") {
+                    model.setAllDuplicateGroups(included: !allIncluded)
+                }
+                .buttonStyle(.glass)
+                .disabled(model.isFindingDuplicates)
+            }
             Button("Sposta duplicati nel Cestino") { model.prepareDuplicates() }
                 .buttonStyle(.glassProminent)
                 .tint(OrderlyTheme.coral)

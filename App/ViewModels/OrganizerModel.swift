@@ -86,6 +86,11 @@ final class OrganizerModel {
         }
     }
 
+    /// Includi o escludi in un colpo tutti i gruppi di duplicati trovati.
+    func setAllDuplicateGroups(included: Bool) {
+        ignoredGroups = included ? [] : Set(groups.map(\.id))
+    }
+
     var activeGroups: [DuplicateGroup] {
         groups.filter { !ignoredGroups.contains($0.id) }
     }
