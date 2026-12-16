@@ -249,7 +249,44 @@ final class OrganizerModel {
         preview.proposals.filter { $0.file.url == proposal.file.url && $0.id != proposal.id }
     }
 
+    /// File scelti per il Cestino che un'altra regola saprebbe ordinare (fatture, screenshot...):
+    /// prima di confermare si chiede se ordinarli invece.
+    var trashWarning: [OrganizerProposal] = []
+
     func prepare() {
+        let chosen = selectedProposals
+        guard !chosen.isEmpty else { return }
+        let risky = chosen.filter { proposal in
+            proposal.outcome == .trash && alternatives(to: proposal).contains { $0.outcome != .trash }
+        }
+        if !risky.isEmpty {
+            trashWarning = risky
+            return
+        }
+        pendingPlan = OrganizerPlanner.plan(chosen)
+    }
+
+    /// Dall'avviso: ordina quei file con l'altra regola invece di cestinarli.
+    func organizeInsteadOfTrashing() {
+        for proposal in trashWarning {
+            if let alternative = alternatives(to: proposal).first(where: { $0.outcome != .trash }) {
+                select(alternative)
+            }
+        }
+        trashWarning = []
+        prepare()
+    }
+
+    /// Dall'avviso: toglie quei file dalla selezione.
+    func dropWarnedFiles() {
+        selected.subtract(trashWarning.map(\.id))
+        trashWarning = []
+        prepare()
+    }
+
+    /// Dall'avviso: cestina comunque.
+    func trashAnyway() {
+        trashWarning = []
         let chosen = selectedProposals
         guard !chosen.isEmpty else { return }
         pendingPlan = OrganizerPlanner.plan(chosen)

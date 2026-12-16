@@ -49,9 +49,33 @@ struct OrganizerView: View {
                 Task { await model.confirmDuplicates(plan, using: appModel) }
             }
         }
+        .alert(
+            "\(model.trashWarning.count) file da cestinare si potrebbero ordinare",
+            isPresented: Binding(get: { !model.trashWarning.isEmpty }, set: { if !$0 { model.trashWarning = [] } })
+        ) {
+            Button("Ordinali invece") { model.organizeInsteadOfTrashing() }
+            Button("Togli dalla selezione") { model.dropWarnedFiles() }
+            Button("Cestina comunque", role: .destructive) { model.trashAnyway() }
+            Button("Annulla", role: .cancel) { model.trashWarning = [] }
+        } message: {
+            Text(trashWarningMessage)
+        }
         .sheet(item: $model.editingRule) { rule in
             RuleEditorSheet(rule: rule) { model.save($0) }
         }
+    }
+}
+
+extension OrganizerView {
+    /// Elenco breve dei file a rischio, raggruppati per la regola che li ordinerebbe.
+    var trashWarningMessage: String {
+        let lines = model.trashWarning.prefix(8).map { proposal in
+            let rule = model.alternatives(to: proposal).first { $0.outcome != .trash }?.ruleNames.first ?? "un'altra regola"
+            return "• \(proposal.file.name) (\(rule))"
+        }
+        var message = "Sono vecchi, ma corrispondono anche ad altre regole, per esempio fatture o screenshot:\n" + lines.joined(separator: "\n")
+        if model.trashWarning.count > 8 { message += "\n…e altri \(model.trashWarning.count - 8)" }
+        return message
     }
 }
 
