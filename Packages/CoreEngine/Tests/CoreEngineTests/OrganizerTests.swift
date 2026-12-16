@@ -294,6 +294,35 @@ struct DownloadRulesTests {
         #expect(automatic.isDisjoint(with: RuleSet.downloadRules(startingAt: 1).map(\.name)))
     }
 
+    @Test("Residui di Word: solo quelli vecchi, solo verso il Cestino")
+    func officeLocks() async throws {
+        let sandbox = try Sandbox()
+        var old = try sandbox.file("Downloads/~$Tesi.docx")
+        try sandbox.file("Downloads/~$Tesi nuova.docx")
+        var invisible = try sandbox.file("Downloads/Tesi nascosta.docx")
+        // Come fa Word: il file è nascosto.
+        var hidden = URLResourceValues()
+        hidden.isHidden = true
+        try old.setResourceValues(hidden)
+        try invisible.setResourceValues(hidden)
+        for url in [old, invisible] {
+            try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-30 * 86_400)], ofItemAtPath: url.path(percentEncoded: false))
+        }
+        var rules = RuleSet.presets
+        // La data di aggiunta del file di prova è adesso: qui conta solo il nome.
+        let index = try #require(rules.rules.firstIndex { $0.name == "Residui di Word" })
+        rules.rules[index].conditions = [.nameRegex(#"^~\$"#)]
+        let scanner = OrganizerScanner(engine: RuleEngine(home: sandbox.home), safetyGuard: sandbox.safetyGuard)
+        let proposals = await scanner.preview(rules).proposals
+        #expect(proposals.map(\.file.name) == ["~$Tesi.docx"])
+        #expect(proposals.first?.ruleNames == ["Residui di Word"])
+        #expect(proposals.first?.outcome == .trash)
+
+        // Senza quella regola non finisce tra i documenti di scuola.
+        rules.rules[index].enabled = false
+        #expect(await scanner.preview(rules).proposals.isEmpty)
+    }
+
     @Test("rules.json versione 2: aggiunge le regole di Download in coda, una volta sola")
     func migrationV3() throws {
         let sandbox = try Sandbox()

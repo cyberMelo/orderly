@@ -16,6 +16,11 @@ public struct OrganizerScanner: Sendable {
         self.settleInterval = settleInterval
     }
 
+    /// Sotto questa età un file `~$…` può appartenere a un documento ancora aperto.
+    static let officeLockAge: TimeInterval = 7 * 86_400
+
+    static func isOfficeLock(_ name: String) -> Bool { name.hasPrefix("~$") }
+
     /// Valuta le regole su tutte le cartelle e risolve le collisioni.
     public func preview(_ ruleSet: RuleSet) async -> OrganizerPreview {
         let rules = ruleSet.activeRules
@@ -29,6 +34,8 @@ public struct OrganizerScanner: Sendable {
             for file in ready {
                 let key = SafetyGuard.canonicalPath(file.url)
                 guard seen.insert(key).inserted else { continue }
+                // I residui di Office si possono solo cestinare, mai spostare tra i documenti.
+                let rules = Self.isOfficeLock(file.name) ? rules.filter { $0.actions.contains { $0.type == .trash } } : rules
                 guard let proposal = engine.evaluate(file, rules: rules) else { continue }
                 proposals.append(proposal)
                 // Regola proposta ma non preselezionata (es. "File vecchi"): se l'utente non la sceglie,
@@ -67,17 +74,21 @@ public struct OrganizerScanner: Sendable {
     /// File pronti e numero di file modificati da troppo poco.
     func filesAndRecent(in folder: URL) -> (ready: [FileFacts], recent: Int) {
         guard let children = try? FileManager.default.contentsOfDirectory(
-            at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
+            at: folder, includingPropertiesForKeys: [.isHiddenKey]
         ) else { return ([], 0) }
         let limit = engine.now.addingTimeInterval(-settleInterval)
         var recent = 0
         let ready = children.compactMap { url -> FileFacts? in
             let name = url.lastPathComponent
-            guard !name.hasPrefix("."), !name.hasPrefix("~$"),
+            // Word crea i suoi `~$…` come file nascosti: sono gli unici nascosti da guardare.
+            let hidden = (try? url.resourceValues(forKeys: [.isHiddenKey]))?.isHidden ?? false
+            guard !name.hasPrefix("."), !hidden || Self.isOfficeLock(name),
                   !Self.partialExtensions.contains(url.pathExtension.lowercased()),
                   (try? safetyGuard.validate(url)) != nil,
                   let facts = FileFacts.read(url)
             else { return nil }
+            // `~$documento.docx` recente: il documento può essere aperto in Office.
+            if Self.isOfficeLock(name), (facts.modified ?? engine.now) > engine.now.addingTimeInterval(-Self.officeLockAge) { return nil }
             if let modified = facts.modified, modified > limit {
                 recent += 1
                 return nil
